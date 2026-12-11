@@ -1,7 +1,7 @@
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
-import { bindRuntimeEnv, type TapLexWorkerEnv } from "../lib/runtime";
+import { runRuntimeRequest, type TapLexWorkerEnv } from "../lib/runtime";
 
 // Image security config. SVG sources with .svg extension auto-skip the
 // optimization endpoint on the client side (served directly, no proxy).
@@ -11,7 +11,7 @@ import { bindRuntimeEnv, type TapLexWorkerEnv } from "../lib/runtime";
 
 const worker = {
   async fetch(request: Request, env: TapLexWorkerEnv, ctx: ExecutionContext): Promise<Response> {
-    bindRuntimeEnv(env);
+    return runRuntimeRequest(env, ctx, async () => {
     const url = new URL(request.url);
 
     if (url.pathname === "/_vinext/image") {
@@ -28,6 +28,7 @@ const worker = {
 
     const response = await handler.fetch(request, env, ctx);
     return withSecurityHeaders(response, request);
+    });
   },
 };
 
@@ -44,11 +45,12 @@ function withSecurityHeaders(response: Response, request: Request): Response {
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
+    "media-src 'self' https:",
     "font-src 'self' data:",
     "connect-src 'self' https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://www.googleapis.com https://*.googleapis.com",
     "worker-src 'self'",
     "manifest-src 'self'",
-    "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.tiktok.com",
+    "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.tiktok.com https://bandcamp.com",
   ];
   if (url.protocol === "https:") {
     contentSecurityPolicy.push("upgrade-insecure-requests");
@@ -69,7 +71,7 @@ function withSecurityHeaders(response: Response, request: Request): Response {
   } else if (pathname === "/manifest.webmanifest") {
     headers.set("Cache-Control", "public, max-age=300, must-revalidate");
     headers.set("Content-Type", "application/manifest+json; charset=utf-8");
-  } else if (pathname.startsWith("/api/") || /^\/(?:admin|dashboard|claim|transfer|login|signup|forgot-password|reset-password|order)(?:\/|$)/.test(pathname)) {
+  } else if (pathname.startsWith("/api/") || /^\/(?:admin|dashboard|claim|transfer|login|signup|forgot-password|reset-password|order|t|s|e|x|m|member)(?:\/|$)/.test(pathname)) {
     headers.set("Cache-Control", "private, no-store");
   } else if (/^\/p\/[^/]+\/?$/.test(pathname)) {
     const authenticated = /(?:^|;\s*)taplex_session=/.test(request.headers.get("cookie") ?? "") || Boolean(request.headers.get("oai-authenticated-user-email"));

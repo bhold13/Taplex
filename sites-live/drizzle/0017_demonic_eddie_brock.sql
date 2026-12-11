@@ -1,0 +1,1 @@
+ALTER TABLE `event_nfc_tags` ADD `membership_id` text REFERENCES memberships(id);

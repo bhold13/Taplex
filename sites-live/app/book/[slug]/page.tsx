@@ -1,0 +1,1 @@
+import{notFound}from"next/navigation";import{getPublicAsset}from"@/lib/assets";import PublicAssetBooking from"@/components/customer/public-asset-booking";export const dynamic="force-dynamic";export default async function Page({params}:{params:Promise<{slug:string}>}){const a=await getPublicAsset((await params).slug);if(!a)notFound();return <PublicAssetBooking asset={a}/>}

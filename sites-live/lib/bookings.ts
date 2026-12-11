@@ -1,6 +1,7 @@
 import { ensureDatabaseSchema } from "@/lib/database";
 import type { TapLexBooking, TapLexBookingStatus } from "@/lib/profile-model";
-import { requireDatabase } from "@/lib/runtime";
+import { deliverBookingNotice } from "@/lib/booking-email";
+import { requireDatabase, runInBackground } from "@/lib/runtime";
 
 type BookingRow = {
   id: string;
@@ -13,6 +14,7 @@ type BookingRow = {
   notes: string;
   status: string;
   created_at: string;
+  notification_status?: string;
 };
 
 const BOOKING_STATUSES = new Set<TapLexBookingStatus>(["pending", "confirmed", "declined", "completed"]);
@@ -59,21 +61,28 @@ export async function createNativeBooking(handleValue: unknown, raw: unknown) {
   if (conflict) throw new Error("That time was just requested. Please choose another time.");
 
   const id = crypto.randomUUID();
-  await db.prepare(`INSERT INTO profile_bookings
+  await db.batch([db.prepare(`INSERT INTO profile_bookings
     (id,profile_id,service_link_id,service_title,requested_date,requested_time,customer_name,customer_email,customer_phone,notes,status)
     VALUES (?,?,?,?,?,?,?,?,?,?,'pending')`)
-    .bind(id, service.profile_id, service.service_id, service.service_title, requestedDate, requestedTime, customerName, customerEmail, customerPhone, notes)
-    .run();
+    .bind(id, service.profile_id, service.service_id, service.service_title, requestedDate, requestedTime, customerName, customerEmail, customerPhone, notes),
+    db.prepare("INSERT INTO booking_email_notifications (booking_id) VALUES (?)").bind(id),
+  ]);
+  await runInBackground(deliverBookingNotice(id));
   return { id, status: "pending" as const, serviceTitle: service.service_title, requestedDate, requestedTime };
 }
 
 export async function getOwnerBookings(ownerEmail: string): Promise<TapLexBooking[]> {
   await ensureDatabaseSchema();
-  const result = await requireDatabase().prepare(`SELECT b.id,b.service_title,b.requested_date,b.requested_time,b.customer_name,b.customer_email,b.customer_phone,b.notes,b.status,b.created_at
+  const result = await requireDatabase().prepare(`SELECT b.id,b.service_title,b.requested_date,b.requested_time,b.customer_name,b.customer_email,b.customer_phone,b.notes,b.status,b.created_at,(SELECT n.status FROM booking_email_notifications n WHERE n.booking_id=b.id) AS notification_status
     FROM profile_bookings b JOIN profiles p ON p.id = b.profile_id
     WHERE p.owner_email = ? ORDER BY b.requested_date DESC,b.requested_time DESC,b.created_at DESC LIMIT 100`)
     .bind(ownerEmail.trim().toLowerCase()).all<BookingRow>();
-  return (result.results ?? []).map(hydrateBooking);
+  const rows = result.results ?? [];
+  // A refresh retries recent alerts that the provider did not accept. Provider
+  // idempotency expires after 24h, so do not retry old, ambiguous deliveries.
+  const pending = rows.filter((row) => row.notification_status === "pending" && Date.parse(row.created_at.replace(" ", "T") + (row.created_at.endsWith("Z") ? "" : "Z")) > Date.now() - 23 * 60 * 60 * 1000).slice(0, 5);
+  if (pending.length) void runInBackground(Promise.all(pending.map((row) => deliverBookingNotice(row.id))));
+  return rows.map(hydrateBooking);
 }
 
 export async function updateOwnerBookingStatus(ownerEmail: string, bookingIdValue: unknown, statusValue: unknown) {
@@ -100,6 +109,7 @@ function hydrateBooking(row: BookingRow): TapLexBooking {
     notes: row.notes,
     status: BOOKING_STATUSES.has(row.status as TapLexBookingStatus) ? row.status as TapLexBookingStatus : "pending",
     createdAt: row.created_at,
+    emailNotification: row.notification_status === "sent" ? "sent" : row.notification_status === "pending" ? "pending" : "unavailable",
   };
 }
 

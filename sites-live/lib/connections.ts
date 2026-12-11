@@ -55,12 +55,26 @@ export async function saveConnection(ownerEmail: string, profileHandle: unknown)
 
   const existing = await db.prepare("SELECT id FROM connections WHERE owner_user_id=? AND connected_profile_id=? LIMIT 1")
     .bind(owner.id, profile.id).first<{ id: string }>();
-  if (existing) return { id: existing.id, created: false };
+  const id = existing?.id ?? crypto.randomUUID();
+  const now = new Date().toISOString();
+  if (!existing) await db.prepare(`INSERT INTO connections (id,owner_user_id,connected_profile_id,note,met_at)
+    VALUES (?,?,?,'',?)`).bind(id, owner.id, profile.id, now).run();
 
-  const id = crypto.randomUUID();
-  await db.prepare(`INSERT INTO connections (id,owner_user_id,connected_profile_id,note,met_at)
-    VALUES (?,?,?,'',?)`).bind(id, owner.id, profile.id, new Date().toISOString()).run();
-  return { id, created: true };
+  // A deliberate exchange sends the visitor's published TapLex profile back
+  // to the person they met. No private notes or unpublished details are shared.
+  const ownProfile = await db.prepare("SELECT id FROM profiles WHERE owner_email=? AND published=1 ORDER BY updated_at DESC LIMIT 1")
+    .bind(email).first<{ id: string }>();
+  const recipient = await db.prepare("SELECT id FROM taplex_users WHERE email=? LIMIT 1")
+    .bind(normalizeEmail(profile.owner_email)).first<{ id: string }>();
+  let sharedBack = false;
+  if (ownProfile && recipient) {
+    const reverse = await db.prepare("SELECT id FROM connections WHERE owner_user_id=? AND connected_profile_id=? LIMIT 1")
+      .bind(recipient.id, ownProfile.id).first<{ id: string }>();
+    if (!reverse) await db.prepare(`INSERT INTO connections (id,owner_user_id,connected_profile_id,note,met_at)
+      VALUES (?,?,?,'',?)`).bind(crypto.randomUUID(), recipient.id, ownProfile.id, now).run();
+    sharedBack = true;
+  }
+  return { id, created: !existing, sharedBack };
 }
 
 export async function updateConnectionNote(ownerEmail: string, connectionId: unknown, rawNote: unknown) {

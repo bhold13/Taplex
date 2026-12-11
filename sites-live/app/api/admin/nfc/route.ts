@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const [units, auditLogs] = await Promise.all([
-      listNfcInventory({ search: url.searchParams.get("search") ?? "", status: url.searchParams.get("status") ?? "" }),
+      listNfcInventory({ search: url.searchParams.get("search") ?? "", status: url.searchParams.get("status") ?? "", productType: url.searchParams.get("productType") ?? "", experienceId: url.searchParams.get("experienceId") ?? "" }, request),
       listNfcAuditLogs(),
     ]);
     return Response.json({ units, auditLogs }, { headers: { "Cache-Control": "no-store" } });

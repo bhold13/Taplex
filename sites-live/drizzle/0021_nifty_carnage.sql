@@ -1,0 +1,1 @@
+ALTER TABLE `nfc_units` ADD `secure_previous_config` text;

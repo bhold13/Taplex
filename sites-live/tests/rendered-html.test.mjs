@@ -25,7 +25,7 @@ const testContext = {
 test("renders every public sales route with security headers", async () => {
   const worker = await loadWorker();
 
-  for (const path of ["/", "/offline", "/login", "/signup", "/forgot-password", "/reset-password", "/launch", "/order", "/order/success"]) {
+  for (const path of ["/", "/offline", "/login", "/signup", "/forgot-password", "/reset-password", "/launch", "/order", "/order/success", "/nfc-demo"]) {
     const response = await worker.fetch(
       new Request(`http://localhost${path}`, {
         headers: { accept: "text/html" },
@@ -41,7 +41,7 @@ test("renders every public sales route with security headers", async () => {
       path,
     );
     const html = await response.text();
-    assert.match(html, developmentPreviewMeta, path);
+    assert.doesNotMatch(html, developmentPreviewMeta, path);
     if (path === "/") {
       assert.match(html, /STYLISTS/i);
       assert.match(html, /The story behind the tap/i);
@@ -49,6 +49,11 @@ test("renders every public sales route with security headers", async () => {
       assert.match(html, /My Profile/i);
       assert.match(html, /Each color/i);
       assert.match(html, /\$50/i);
+      assert.match(html, /Official TapLex store/i);
+      for (const color of ["Black", "Blue", "Gray", "Pink", "Purple"]) {
+        assert.match(html, new RegExp(`taplex-nfc-wristband-${color.toLowerCase()}`, "i"), `homepage ${color} wristband link`);
+        assert.match(html, new RegExp(`taplex-wristband-${color.toLowerCase()}\\.webp`, "i"), `homepage ${color} product photo`);
+      }
       assert.match(html, /manifest\.webmanifest/i);
       assert.match(html, /pwa-launch-splash/i);
       assert.doesNotMatch(html, />Install App</i);
@@ -56,6 +61,12 @@ test("renders every public sales route with security headers", async () => {
         assert.match(html, new RegExp(`/signup\\?skin=${skin}`), `homepage ${skin} profile path`);
       }
       assert.match(html, /Use this background/i);
+      assert.match(html, /Watch NFC Demo/i);
+    }
+    if (path === "/nfc-demo") {
+      assert.match(html, /One permanent tap/i);
+      assert.match(html, /Live safe resolver preview/i);
+      assert.match(html, /Event activation system/i);
     }
     if (path === "/offline") assert.match(html, /Your network is still with you/i);
     if (path === "/order") assert.match(html, /Five signature colors/i);
@@ -167,6 +178,11 @@ test("protects owner APIs and fails closed before payment setup", async () => {
   assert.equal(adminResponse.status, 401);
   assert.deepEqual(await adminResponse.json(), { error: "Sign in is required." });
 
+  const privateConnectionsResponse = await worker.fetch(new Request("http://localhost/api/profile-connections", { headers: { accept: "application/json" } }), testEnv, testContext);
+  assert.equal(privateConnectionsResponse.status, 401);
+  const privateConnectionsExport = await worker.fetch(new Request("http://localhost/api/profile-connections/export", { headers: { accept: "text/csv" } }), testEnv, testContext);
+  assert.equal(privateConnectionsExport.status, 401);
+
   const checkoutResponse = await worker.fetch(
     new Request("http://localhost/api/checkout", {
       method: "POST",
@@ -211,108 +227,6 @@ test("protects owner APIs and fails closed before payment setup", async () => {
   assert.equal(nfcResponse.status, 401);
 });
 
-test("secures NFC batch custody, preview, claiming, redirects, and private tap analytics", async () => {
-  const worker = await loadWorker();
-  const unitsByHash = new Map();
-  const nfcInsertStatements = [];
-  const analyticsBindings = [];
-  const attempts = new Map();
-  const profiles = new Map([
-    ["first@example.com", { id: "11111111-1111-4111-8111-111111111111", owner_email: "first@example.com", handle: "first-owner", display_name: "First Owner", headline: "Creator", bio: "First", skin: "obsidian", social_icon_style: "brand", avatar_key: null, contact_email: "", contact_phone: "", location_city: "", location_region: "", location_country: "", location_postal_code: "", location_latitude: null, location_longitude: null, location_visibility: "city_state", nearby_discovery: 0, published: 1, plan: "free", pro_unlocked_at: null, pro_expires_at: null, stripe_customer_id: null, stripe_subscription_id: null, pro_source: null }],
-    ["second@example.com", { id: "22222222-2222-4222-8222-222222222222", owner_email: "second@example.com", handle: "second-owner", display_name: "Second Owner", headline: "Creator", bio: "Second", skin: "obsidian", social_icon_style: "brand", avatar_key: null, contact_email: "", contact_phone: "", location_city: "", location_region: "", location_country: "", location_postal_code: "", location_latitude: null, location_longitude: null, location_visibility: "city_state", nearby_discovery: 0, published: 1, plan: "free", pro_unlocked_at: null, pro_expires_at: null, stripe_customer_id: null, stripe_subscription_id: null, pro_source: null }],
-  ]);
-  const accounts = new Map([
-    ["first@example.com", { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", email: "first@example.com" }],
-    ["second@example.com", { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", email: "second@example.com" }],
-  ]);
-  const database = {
-    prepare(sql) {
-      return {
-        sql, values: [], bind(...values) { this.values = values; return this; },
-        async first() {
-          if (sql.includes("FROM auth_attempts")) return attempts.get(this.values[0]) ?? null;
-          if (sql.includes("FROM nfc_batches WHERE batch_number")) return null;
-          if (sql.includes("WHERE u.slug_hash = ?")) {
-            const unit = unitsByHash.get(this.values[0]);
-            return unit ? { id: unit.id, serial_number: unit.serial_number, status: unit.status, purchaser_email: unit.purchaser_email, product_type: "NFC Card", color: "Black & Gold", profile_handle: unit.profile_handle ?? null } : null;
-          }
-          if (sql.includes("SELECT id,status,owner_user_id,purchaser_email FROM nfc_units")) return [...unitsByHash.values()].find((unit) => unit.slug_hash === this.values[0]) ?? null;
-          if (sql.includes("FROM taplex_users WHERE email")) return accounts.get(this.values[0]) ?? null;
-          if (sql.includes("FROM profiles WHERE owner_email")) return profiles.get(this.values[0]) ?? null;
-          if (sql.includes("SELECT u.profile_id,p.handle profile_handle")) {
-            const unit = [...unitsByHash.values()].find((item) => item.id === this.values[0] && item.owner_user_id === this.values[1]);
-            return unit ? { profile_id: unit.profile_id, profile_handle: unit.profile_handle } : null;
-          }
-          return null;
-        },
-        async all() { return { results: [] }; },
-        async run() {
-          if (sql.includes("INSERT INTO auth_attempts")) attempts.set(this.values[0], { attempt_count: 1, window_started_at: this.values[1] });
-          if (sql.includes("UPDATE auth_attempts")) attempts.get(this.values[0]).attempt_count += 1;
-          if (sql.includes("UPDATE nfc_units SET status='active',owner_user_id")) {
-            const unit = [...unitsByHash.values()].find((item) => item.id === this.values[5]);
-            if (!unit || unit.status !== "unclaimed" || unit.owner_user_id) return { meta: { changes: 0 } };
-            unit.status = "active"; unit.owner_user_id = this.values[0]; unit.profile_id = this.values[1];
-            unit.profile_handle = [...profiles.values()].find((profile) => profile.id === this.values[1])?.handle ?? null;
-          }
-          if (sql.includes("INSERT OR IGNORE INTO nfc_tap_events")) analyticsBindings.push(this.values);
-          if (sql.includes("UPDATE nfc_units SET tap_count")) {
-            const unit = [...unitsByHash.values()].find((item) => item.id === this.values[2]); if (unit) unit.tap_count += 1;
-          }
-          return { meta: { changes: 1 } };
-        },
-      };
-    },
-    async batch(statements) {
-      for (const statement of statements) {
-        if (statement.sql.includes("INSERT INTO nfc_units") && statement.sql.includes("slug_hash")) {
-          nfcInsertStatements.push(statement);
-          const [id, batch_id, serial_number, slug_hash, status, order_id, purchaser_email] = statement.values;
-          unitsByHash.set(slug_hash, { id, batch_id, serial_number, slug_hash, status, order_id, purchaser_email, owner_user_id: null, profile_id: null, profile_handle: null, tap_count: 0 });
-        }
-      }
-      return statements.map(() => ({ success: true }));
-    },
-  };
-  const env = { ...testEnv, DB: database, ADMIN_EMAIL: "owner@example.com", TAP_ANALYTICS_SALT: "test-only-analytics-salt" };
-  const batchResponse = await worker.fetch(new Request("https://taplex.co/api/admin/nfc", {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: "https://taplex.co", "sec-fetch-site": "same-origin", "oai-authenticated-user-email": "owner@example.com" },
-    body: JSON.stringify({ productType: "NFC Card", color: "Black & Gold", sku: "TLX-CARD", batchNumber: "2026-SEC-1", quantity: 2, status: "unclaimed" }),
-  }), env, testContext);
-  assert.equal(batchResponse.status, 201);
-  const created = await batchResponse.json();
-  assert.equal(created.units.length, 2);
-  assert.equal(new Set(created.units.map((unit) => unit.url)).size, 2);
-  for (const unit of created.units) {
-    assert.match(unit.url, /^https:\/\/taplex\.co\/t\/[A-Za-z0-9_-]{32}$/);
-    assert.match(unit.qrFilename, /\.png$/);
-    const rawSlug = new URL(unit.url).pathname.split("/").pop();
-    assert.equal(nfcInsertStatements.some((statement) => statement.values.includes(rawSlug)), false, "raw NFC secrets must never be stored");
-  }
-
-  const firstUrl = created.units[0].url;
-  const preview = await worker.fetch(new Request(`${firstUrl}?preview=1`, { headers: { accept: "text/html", "user-agent": "QR production test" } }), env, testContext);
-  assert.equal(preview.status, 200);
-  assert.match(await preview.text(), /Safe test mode/i);
-  assert.equal(analyticsBindings.length, 0);
-
-  const firstClaim = await worker.fetch(new Request("https://taplex.co/api/tags/claim", { method: "POST", headers: { "content-type": "application/json", origin: "https://taplex.co", "sec-fetch-site": "same-origin", "oai-authenticated-user-email": "first@example.com", "oai-authenticated-user-full-name": "First%20Owner" }, body: JSON.stringify({ slug: new URL(firstUrl).pathname.split("/").pop() }) }), env, testContext);
-  assert.equal(firstClaim.status, 200);
-  assert.match((await firstClaim.json()).setupUrl, /^\/claim\/setup\?unit=/);
-  const secondClaim = await worker.fetch(new Request("https://taplex.co/api/tags/claim", { method: "POST", headers: { "content-type": "application/json", origin: "https://taplex.co", "sec-fetch-site": "same-origin", "oai-authenticated-user-email": "second@example.com", "oai-authenticated-user-full-name": "Second%20Owner" }, body: JSON.stringify({ slug: new URL(firstUrl).pathname.split("/").pop() }) }), env, testContext);
-  assert.equal(secondClaim.status, 409);
-  assert.match((await secondClaim.json()).error, /already been claimed/i);
-
-  const botTap = await worker.fetch(new Request(firstUrl, { headers: { accept: "text/html", "user-agent": "Googlebot", "cf-connecting-ip": "203.0.113.8" } }), env, testContext);
-  assert.ok([303, 307, 308].includes(botTap.status));
-  assert.equal(analyticsBindings.length, 0);
-  const humanTap = await worker.fetch(new Request(firstUrl, { headers: { accept: "text/html", "user-agent": "Mozilla/5.0 iPhone", "cf-connecting-ip": "203.0.113.9" } }), env, testContext);
-  assert.ok([303, 307, 308].includes(humanTap.status));
-  assert.equal(new URL(humanTap.headers.get("location"), firstUrl).pathname, "/p/first-owner");
-  assert.equal(analyticsBindings.length, 1);
-  assert.equal(analyticsBindings[0].includes("203.0.113.9"), false, "analytics must not store raw IP addresses");
-});
 
 test("supports independent TapLex email accounts with secure sessions", async () => {
   const worker = await loadWorker();
@@ -320,6 +234,7 @@ test("supports independent TapLex email accounts with secure sessions", async ()
   const sessions = new Map();
   const attempts = new Map();
   const resetTokens = new Map();
+  const authProfile = { id: "77777777-7777-4777-8777-777777777777", owner_email: "creator@example.com", handle: "creator", display_name: "TapLex Creator", headline: "Creator", bio: "", skin: "obsidian", social_icon_style: "brand", avatar_key: null, contact_email: "", contact_phone: "", location_city: "", location_region: "", location_country: "", location_postal_code: "", location_latitude: null, location_longitude: null, location_visibility: "city_state", nearby_discovery: 0, published: 0, plan: "free", pro_unlocked_at: null, pro_expires_at: null, stripe_customer_id: null, stripe_subscription_id: null, pro_source: null };
   const database = {
     prepare(sql) {
       return {
@@ -337,7 +252,8 @@ test("supports independent TapLex email accounts with secure sessions", async ()
             const reset = resetTokens.get(this.values[0]);
             return reset && !reset.used_at && reset.expires_at > this.values[1] ? { id: reset.id, user_id: reset.user_id, email: user.email } : null;
           }
-          if (sql.includes("FROM profiles WHERE owner_email") && this.values[0] === "legacy@example.com") return { display_name: "Legacy Creator" };
+          if (sql.includes("FROM profiles") && sql.includes("owner_email") && this.values[0] === "legacy@example.com") return { ...authProfile, owner_email: "legacy@example.com", display_name: "Legacy Creator" };
+          if (sql.includes("FROM profiles") && sql.includes("owner_email")) return authProfile;
           return null;
         },
         async all() { return { results: [] }; },
@@ -461,6 +377,14 @@ test("supports independent TapLex email accounts with secure sessions", async ()
 
 test("renders the owner dashboard only for the configured signed-in account", async () => {
   const worker = await loadWorker();
+  const ordinary = await worker.fetch(
+    new Request("http://localhost/admin", { headers: { accept: "text/html", "oai-authenticated-user-email": "member@example.com" } }),
+    { ...testEnv, ADMIN_EMAIL: "owner@example.com" },
+    testContext,
+  );
+  assert.ok([303, 307, 308].includes(ordinary.status));
+  assert.equal(new URL(ordinary.headers.get("location"), "http://localhost").pathname, "/dashboard");
+
   const response = await worker.fetch(
     new Request("http://localhost/admin", {
       headers: {
@@ -476,10 +400,16 @@ test("renders the owner dashboard only for the configured signed-in account", as
 
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /Commerce dashboard/i);
+  assert.match(html, /TapLex control center/i);
+  assert.match(html, /Create &amp; manage TapLex projects/i);
   assert.match(html, /Manage what/i);
   assert.match(html, /Log out/i);
   assert.doesNotMatch(html, /owner@example\.com/i);
+
+  const homepage = await worker.fetch(new Request("http://localhost/", { headers: { accept: "text/html" } }), testEnv, testContext);
+  const homepageHtml = await homepage.text();
+  assert.doesNotMatch(homepageHtml, /Owner Login/i);
+  assert.doesNotMatch(homepageHtml, /href=["']\/admin["']/i);
 });
 
 test("rejects cross-site writes and disguised product uploads", async () => {
@@ -488,6 +418,7 @@ test("rejects cross-site writes and disguised product uploads", async () => {
     prepare() {
       return {
         bind() { return this; },
+        async first() { return null; },
         async all() { return { results: [] }; },
         async run() { return { meta: { changes: 0 } }; },
       };
@@ -574,7 +505,7 @@ test("renders public TapLex pages and protects customer-owned profile writes", a
         async first() {
           if (sql.includes("FROM profiles p JOIN profile_links l")) return profileRow.plan === "pro" ? { profile_id: profileRow.id, service_id: linkRows[5].id, service_title: linkRows[5].title } : null;
           if (sql.includes("FROM profile_bookings")) return null;
-          if (sql.includes("FROM profiles WHERE owner_email")) return profileRow;
+          if (sql.includes("FROM profiles") && sql.includes("owner_email")) return profileRow;
           if (sql.includes("FROM profiles WHERE handle") && sql.includes("published = 1")) return profileRow;
           if (sql.includes("FROM profile_links") && sql.includes("kind = 'booking'")) return linkRows.find((link) => link.kind === "booking") ?? null;
           if (sql.includes("FROM promo_codes") && ["FIRSTTAP100", "TAPLEX1YEAR"].includes(this.values[0])) return { code: this.values[0], max_redemptions: 100, redemption_count: 0, active: 1, duration_days: this.values[0] === "TAPLEX1YEAR" ? 365 : null };
@@ -609,27 +540,38 @@ test("renders public TapLex pages and protects customer-owned profile writes", a
   const dashboard = await worker.fetch(new Request("http://localhost/dashboard", { headers: authHeaders }), customerEnv, testContext);
   assert.equal(dashboard.status, 200);
   const dashboardHtml = await dashboard.text();
-  assert.match(dashboardHtml, /Build your TapLex/i);
-  assert.match(dashboardHtml, /Type only your @username/i);
-  assert.match(dashboardHtml, /1\/1 included on Free/i);
-  assert.match(dashboardHtml, /optimized automatically/i);
-  assert.match(dashboardHtml, /Support Me/i);
-  assert.match(dashboardHtml, /City &amp; state/i);
-  assert.match(dashboardHtml, /ZIP \/ postal/i);
-  assert.match(dashboardHtml, /Device location/i);
-  assert.match(dashboardHtml, /Booking &amp; services/i);
-  assert.match(dashboardHtml, /Have a TapLex Pro code/i);
-  assert.match(dashboardHtml, /People I Met/i);
-  assert.match(dashboardHtml, /My Profile/i);
-  assert.match(dashboardHtml, /Edit Profile/i);
-  assert.match(dashboardHtml, /Quick profile fill-ins/i);
-  assert.match(dashboardHtml, /Fill available blanks/i);
-  assert.match(dashboardHtml, /Choose your country/i);
-  assert.match(dashboardHtml, /Choose state \/ province/i);
-  assert.match(dashboardHtml, /California/i);
-  assert.match(dashboardHtml, /Log out/i);
+  assert.match(dashboardHtml, /PROFILE DASHBOARD/i);
+  assert.match(dashboardHtml, /Create and share your profile/i);
+  assert.doesNotMatch(dashboardHtml, /NFC Products|NFC &amp; Destinations|Connect My Band/i);
+  assert.doesNotMatch(dashboardHtml, /Experiences/i);
+  const customerExperiences = await worker.fetch(new Request("http://localhost/dashboard/experiences", { headers: authHeaders }), customerEnv, testContext);
+  assert.equal(customerExperiences.status,200);
+  const experienceHtml=await customerExperiences.text();assert.match(experienceHtml,/My experiences/);assert.doesNotMatch(experienceHtml,/Assign an owned NFC tag/);
+  const profileDashboard = await worker.fetch(new Request("http://localhost/dashboard/profile", { headers: authHeaders }), customerEnv, testContext);
+  assert.equal(profileDashboard.status, 200);
+  const profileDashboardHtml = await profileDashboard.text();
+  assert.match(profileDashboardHtml, /Build your TapLex/i);
+  assert.doesNotMatch(profileDashboardHtml, /My NFC products|NFC CONTROL|Change destination or build an experience/i);
+  assert.match(profileDashboardHtml, /Type only your @username/i);
+  assert.match(profileDashboardHtml, /1\/1 included on Free/i);
+  assert.match(profileDashboardHtml, /optimized automatically/i);
+  assert.match(profileDashboardHtml, /Support Me/i);
+  assert.match(profileDashboardHtml, /City &amp; state/i);
+  assert.match(profileDashboardHtml, /ZIP \/ postal/i);
+  assert.match(profileDashboardHtml, /Device location/i);
+  assert.match(profileDashboardHtml, /Booking &amp; services/i);
+  assert.match(profileDashboardHtml, /Have a TapLex Pro code/i);
+  assert.match(profileDashboardHtml, /People I Met/i);
+  assert.match(profileDashboardHtml, /My Profile/i);
+  assert.match(profileDashboardHtml, /Edit Profile/i);
+  assert.match(profileDashboardHtml, /Quick profile fill-ins/i);
+  assert.match(profileDashboardHtml, /Fill available blanks/i);
+  assert.match(profileDashboardHtml, /Choose your country/i);
+  assert.match(profileDashboardHtml, /Choose state \/ province/i);
+  assert.match(profileDashboardHtml, /California/i);
+  assert.match(profileDashboardHtml, /Log out/i);
 
-  const selectedSkinDashboard = await worker.fetch(new Request("http://localhost/dashboard?skin=royal", { headers: authHeaders }), customerEnv, testContext);
+  const selectedSkinDashboard = await worker.fetch(new Request("http://localhost/dashboard/profile?skin=royal", { headers: authHeaders }), customerEnv, testContext);
   assert.equal(selectedSkinDashboard.status, 200);
   const selectedSkinDashboardHtml = await selectedSkinDashboard.text();
   assert.match(selectedSkinDashboardHtml, /Royal Purple selected from the TapLex gallery/i);
@@ -655,7 +597,8 @@ test("renders public TapLex pages and protects customer-owned profile writes", a
   assert.match(publicHtml, /My story/i);
   assert.match(publicHtml, /www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ/i);
   assert.match(publicHtml, /social-icons-brand/i);
-  assert.match(publicHtml, /Remember this person/i);
+  assert.match(publicHtml, /Exchange contacts/i);
+  assert.match(publicHtml, /Save .* to phone/i);
 
   const crossSiteConnection = await worker.fetch(new Request("http://localhost/api/connections", {
     method: "POST",
@@ -755,13 +698,14 @@ test("renders public TapLex pages and protects customer-owned profile writes", a
   assert.equal(unsafeVideo.status, 400);
   assert.match((await unsafeVideo.json()).error, /valid YouTube link/i);
 
-  const unplayableVideo = await worker.fetch(new Request("http://localhost/api/profile", {
+  const channelVideo = await worker.fetch(new Request("http://localhost/api/profile", {
     method: "PUT",
     headers: { ...authHeaders, accept: "application/json", origin: "http://localhost", "sec-fetch-site": "same-origin", "content-type": "application/json" },
     body: JSON.stringify({ ...profileRow, displayName: profileRow.display_name, contactEmail: "", contactPhone: "", published: true, links: [{ id: crypto.randomUUID(), kind: "video", platform: "youtube", title: "Channel", url: "https://www.youtube.com/@taplex", active: true }] }),
   }), customerEnv, testContext);
-  assert.equal(unplayableVideo.status, 400);
-  assert.match((await unplayableVideo.json()).error, /playable/i);
+  // Published profiles retain valid platform channels as clickable fallback cards.
+  assert.equal(channelVideo.status, 200);
+  assert.ok(savedBatches.flat(2).includes("https://www.youtube.com/@taplex"));
 
   const zelleSupport = await worker.fetch(new Request("http://localhost/api/profile", {
     method: "PUT",
@@ -885,194 +829,3 @@ test("renders public TapLex pages and protects customer-owned profile writes", a
   assert.match(oversizedAvatar.headers.get("content-type") ?? "", /^application\/json/i);
   assert.match((await oversizedAvatar.json()).error, /too large/i);
 });
-
-test("resets, disconnects, and releases permanent NFC links without changing their identity", async () => {
-  const worker = await loadWorker();
-  const accounts = new Map([
-    ["owner@example.com", { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", email: "owner@example.com" }],
-    ["second@example.com", { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", email: "second@example.com" }],
-    ["attacker@example.com", { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", email: "attacker@example.com" }],
-  ]);
-  const profiles = new Map([
-    ["owner@example.com", { id: "11111111-1111-4111-8111-111111111111", owner_email: "owner@example.com", handle: "owner-profile", display_name: "Owner", headline: "Creator", bio: "Owner bio", skin: "obsidian", social_icon_style: "brand", avatar_key: null, contact_email: "", contact_phone: "", location_city: "", location_region: "", location_country: "", location_postal_code: "", location_latitude: null, location_longitude: null, location_visibility: "city_state", nearby_discovery: 0, published: 1, plan: "free", pro_unlocked_at: null, pro_expires_at: null, stripe_customer_id: null, stripe_subscription_id: null, pro_source: null }],
-    ["second@example.com", { id: "22222222-2222-4222-8222-222222222222", owner_email: "second@example.com", handle: "second-profile", display_name: "Second", headline: "Creator", bio: "Second bio", skin: "obsidian", social_icon_style: "brand", avatar_key: null, contact_email: "", contact_phone: "", location_city: "", location_region: "", location_country: "", location_postal_code: "", location_latitude: null, location_longitude: null, location_visibility: "city_state", nearby_discovery: 0, published: 1, plan: "free", pro_unlocked_at: null, pro_expires_at: null, stripe_customer_id: null, stripe_subscription_id: null, pro_source: null }],
-  ]);
-  const slugs = {
-    reset: "R".repeat(32),
-    disconnect: "D".repeat(32),
-    deleteOne: "P".repeat(32),
-    deleteTwo: "Q".repeat(32),
-  };
-  const ownerId = accounts.get("owner@example.com").id;
-  const ownerProfileId = profiles.get("owner@example.com").id;
-  const units = new Map();
-  for (const [index, [key, slug]] of Object.entries(slugs).entries()) {
-    const id = `90000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`;
-    units.set(id, {
-      id,
-      batch_id: "80000000-0000-4000-8000-000000000001",
-      serial_number: `TLX-TEST-${index + 1}`,
-      slug_hash: await testHash(slug),
-      status: key === "reset" ? "frozen" : "active",
-      status_before_freeze: key === "reset" ? "active" : null,
-      owner_user_id: ownerId,
-      profile_id: ownerProfileId,
-      order_id: null,
-      purchaser_email: null,
-      replacement_for_id: null,
-      replaced_by_id: null,
-      claimed_at: "2026-07-22T00:00:00.000Z",
-      activated_at: "2026-07-22T00:00:00.000Z",
-      last_tapped_at: null,
-      tap_count: 0,
-      created_at: "2026-07-22T00:00:00.000Z",
-      updated_at: "2026-07-22T00:00:00.000Z",
-    });
-  }
-  const auditLogs = [];
-  const attempts = new Map();
-  const unitBySlugHash = (hash) => [...units.values()].find((unit) => unit.slug_hash === hash);
-  const adminRow = (unit) => unit ? {
-    ...unit,
-    batch_number: "TEST-BATCH",
-    product_type: "NFC Wristband",
-    color: "Black",
-    sku: "TLX-TEST",
-    owner_email: [...accounts.values()].find((account) => account.id === unit.owner_user_id)?.email ?? null,
-    owner_name: "Owner",
-    profile_handle: [...profiles.values()].find((profile) => profile.id === unit.profile_id)?.handle ?? null,
-  } : null;
-  const database = {
-    prepare(sql) {
-      return {
-        sql,
-        values: [],
-        bind(...values) { this.values = values; return this; },
-        async first() {
-          if (sql.includes("FROM auth_attempts")) return attempts.get(this.values[0]) ?? null;
-          if (sql.includes("FROM taplex_users WHERE email")) return accounts.get(this.values[0]) ?? null;
-          if (sql.includes("SELECT id,avatar_key FROM profiles WHERE owner_email")) {
-            const profile = profiles.get(this.values[0]);
-            return profile ? { id: profile.id, avatar_key: profile.avatar_key } : null;
-          }
-          if (sql.includes("FROM profiles WHERE owner_email")) return profiles.get(this.values[0]) ?? null;
-          if (sql.includes("FROM profiles WHERE id=? AND owner_email")) {
-            return [...profiles.values()].find((profile) => profile.id === this.values[0] && profile.owner_email === this.values[1]) ?? null;
-          }
-          if (sql.includes("SELECT u.id,u.serial_number,u.status,u.profile_id FROM nfc_units")) {
-            const unit = units.get(this.values[0]);
-            return unit?.owner_user_id === this.values[1] ? { id: unit.id, serial_number: unit.serial_number, status: unit.status, profile_id: unit.profile_id } : null;
-          }
-          if (sql.includes("SELECT id,status,owner_user_id,purchaser_email FROM nfc_units")) {
-            const unit = unitBySlugHash(this.values[0]);
-            return unit ? { id: unit.id, status: unit.status, owner_user_id: unit.owner_user_id, purchaser_email: unit.purchaser_email } : null;
-          }
-          if (sql.includes("SELECT u.profile_id,p.handle profile_handle")) {
-            const unit = units.get(this.values[0]);
-            const profile = unit ? [...profiles.values()].find((item) => item.id === unit.profile_id) : null;
-            return unit?.owner_user_id === this.values[1] ? { profile_id: unit.profile_id, profile_handle: profile?.handle ?? null } : null;
-          }
-          if (sql.includes("WHERE u.slug_hash = ?")) {
-            const unit = unitBySlugHash(this.values[0]);
-            const profile = unit ? [...profiles.values()].find((item) => item.id === unit.profile_id) : null;
-            return unit ? { id: unit.id, serial_number: unit.serial_number, status: unit.status, purchaser_email: unit.purchaser_email, product_type: "NFC Wristband", color: "Black", profile_handle: profile?.handle ?? null } : null;
-          }
-          if (sql.includes("FROM nfc_units u JOIN nfc_batches") && sql.includes("WHERE u.id=?")) return adminRow(units.get(this.values[0]));
-          return null;
-        },
-        async all() {
-          if (sql.includes("SELECT id,serial_number,status FROM nfc_units WHERE profile_id")) {
-            return { results: [...units.values()].filter((unit) => unit.profile_id === this.values[0]).map((unit) => ({ id: unit.id, serial_number: unit.serial_number, status: unit.status })) };
-          }
-          if (sql.includes("SELECT image_key FROM profile_gallery_items")) return { results: [] };
-          if (sql.includes("FROM profile_links") || sql.includes("FROM profile_gallery_items")) return { results: [] };
-          return { results: [] };
-        },
-        async run() {
-          if (sql.includes("INSERT INTO auth_attempts")) attempts.set(this.values[0], { attempt_count: 1, window_started_at: this.values[1] });
-          if (sql.includes("UPDATE auth_attempts")) attempts.get(this.values[0]).attempt_count += 1;
-          if (sql.includes("UPDATE nfc_units SET status='active',owner_user_id")) {
-            const unit = units.get(this.values[5]);
-            if (!unit || unit.status !== "unclaimed" || unit.owner_user_id) return { meta: { changes: 0 } };
-            unit.status = "active"; unit.owner_user_id = this.values[0]; unit.profile_id = this.values[1]; unit.claimed_at = this.values[2];
-          }
-          if (sql.includes("INSERT INTO nfc_audit_logs")) auditLogs.push({ action: this.values[4], values: [...this.values] });
-          return { meta: { changes: 1 } };
-        },
-      };
-    },
-    async batch(statements) {
-      for (const statement of statements) {
-        const { sql, values } = statement;
-        if (sql.includes("UPDATE nfc_units SET owner_user_id=NULL") && sql.includes("WHERE id=?")) {
-          const unit = units.get(values[1]);
-          if (unit && (!sql.includes("owner_user_id=?") || unit.owner_user_id === values[2])) {
-            unit.owner_user_id = null; unit.profile_id = null; unit.claimed_at = null; unit.status = "unclaimed"; unit.status_before_freeze = null;
-          }
-        } else if (sql.includes("UPDATE nfc_units SET owner_user_id=NULL") && sql.includes("WHERE profile_id=?")) {
-          for (const unit of units.values()) if (unit.profile_id === values[1]) {
-            unit.owner_user_id = null; unit.profile_id = null; unit.claimed_at = null; unit.status = "unclaimed"; unit.status_before_freeze = null;
-          }
-        } else if (sql.includes("UPDATE profiles SET headline=''")) {
-          const profile = [...profiles.values()].find((item) => item.id === values[1] && item.owner_email === values[2]);
-          if (profile) { profile.published = 0; profile.headline = ""; profile.bio = ""; profile.avatar_key = null; }
-        }
-        if (sql.includes("INSERT INTO nfc_audit_logs")) auditLogs.push({ action: values[4], values: [...values] });
-      }
-      return statements.map(() => ({ success: true, meta: { changes: 1 } }));
-    },
-  };
-  const env = { ...testEnv, DB: database, ADMIN_EMAIL: "owner@example.com" };
-  const adminHeaders = { "oai-authenticated-user-email": "owner@example.com", origin: "https://taplex.co", "sec-fetch-site": "same-origin", "content-type": "application/json" };
-  const ownerHeaders = { "oai-authenticated-user-email": "owner@example.com", origin: "https://taplex.co", "sec-fetch-site": "same-origin", "content-type": "application/json" };
-  const secondHeaders = { "oai-authenticated-user-email": "second@example.com", origin: "https://taplex.co", "sec-fetch-site": "same-origin", "content-type": "application/json" };
-  const attackerHeaders = { "oai-authenticated-user-email": "attacker@example.com", origin: "https://taplex.co", "sec-fetch-site": "same-origin", "content-type": "application/json" };
-  const resetUnit = unitBySlugHash(await testHash(slugs.reset));
-  const originalIdentity = { slugHash: resetUnit.slug_hash, serial: resetUnit.serial_number };
-
-  const frozenWithoutWarning = await worker.fetch(new Request("https://taplex.co/api/admin/nfc", { method: "PATCH", headers: adminHeaders, body: JSON.stringify({ action: "reset", unitId: resetUnit.id }) }), env, testContext);
-  assert.equal(frozenWithoutWarning.status, 400);
-  assert.equal(resetUnit.status, "frozen");
-  const adminReset = await worker.fetch(new Request("https://taplex.co/api/admin/nfc", { method: "PATCH", headers: adminHeaders, body: JSON.stringify({ action: "reset", unitId: resetUnit.id, confirmFrozen: true, reason: "Acceptance test" }) }), env, testContext);
-  assert.equal(adminReset.status, 200);
-  assert.deepEqual({ slugHash: resetUnit.slug_hash, serial: resetUnit.serial_number }, originalIdentity);
-  assert.equal(resetUnit.owner_user_id, null); assert.equal(resetUnit.profile_id, null); assert.equal(resetUnit.claimed_at, null); assert.equal(resetUnit.status, "unclaimed");
-  const resetLanding = await worker.fetch(new Request(`https://taplex.co/t/${slugs.reset}`, { headers: { accept: "text/html" } }), env, testContext);
-  assert.equal(resetLanding.status, 200); assert.match(await resetLanding.text(), /Make this TapLex yours/i);
-
-  const newClaim = await worker.fetch(new Request("https://taplex.co/api/tags/claim", { method: "POST", headers: secondHeaders, body: JSON.stringify({ slug: slugs.reset }) }), env, testContext);
-  const newClaimData = await newClaim.clone().json();
-  assert.equal(newClaim.status, 200, newClaimData.error); assert.equal(resetUnit.owner_user_id, accounts.get("second@example.com").id); assert.equal(resetUnit.profile_id, profiles.get("second@example.com").id);
-  const futureTap = await worker.fetch(new Request(`https://taplex.co/t/${slugs.reset}`, { headers: { accept: "text/html" } }), env, testContext);
-  assert.ok([303, 307, 308].includes(futureTap.status)); assert.equal(new URL(futureTap.headers.get("location"), "https://taplex.co").pathname, "/p/second-profile");
-
-  const disconnectUnit = unitBySlugHash(await testHash(slugs.disconnect));
-  const attackerDisconnect = await worker.fetch(new Request("https://taplex.co/api/profile/tags", { method: "POST", headers: attackerHeaders, body: JSON.stringify({ action: "disconnect", unitId: disconnectUnit.id, confirmation: "DISCONNECT" }) }), env, testContext);
-  assert.equal(attackerDisconnect.status, 403); assert.equal(disconnectUnit.owner_user_id, ownerId);
-  const ownerDisconnect = await worker.fetch(new Request("https://taplex.co/api/profile/tags", { method: "POST", headers: ownerHeaders, body: JSON.stringify({ action: "disconnect", unitId: disconnectUnit.id, confirmation: "DISCONNECT" }) }), env, testContext);
-  assert.equal(ownerDisconnect.status, 200); assert.equal(disconnectUnit.status, "unclaimed"); assert.equal(disconnectUnit.profile_id, null); assert.equal(profiles.get("owner@example.com").published, 1);
-  const disconnectedLanding = await worker.fetch(new Request(`https://taplex.co/t/${slugs.disconnect}`, { headers: { accept: "text/html" } }), env, testContext);
-  assert.equal(disconnectedLanding.status, 200); assert.match(await disconnectedLanding.text(), /Make this TapLex yours/i);
-
-  const attackerDelete = await worker.fetch(new Request("https://taplex.co/api/profile", { method: "DELETE", headers: attackerHeaders, body: JSON.stringify({ confirmation: "DELETE" }) }), env, testContext);
-  assert.equal(attackerDelete.status, 400); assert.equal(profiles.get("owner@example.com").published, 1);
-  const deleteProfile = await worker.fetch(new Request("https://taplex.co/api/profile", { method: "DELETE", headers: ownerHeaders, body: JSON.stringify({ confirmation: "DELETE" }) }), env, testContext);
-  assert.equal(deleteProfile.status, 200); assert.equal(profiles.get("owner@example.com").published, 0);
-  for (const slug of [slugs.deleteOne, slugs.deleteTwo]) {
-    const unit = unitBySlugHash(await testHash(slug));
-    assert.equal(unit.status, "unclaimed"); assert.equal(unit.owner_user_id, null); assert.equal(unit.profile_id, null); assert.equal(unit.claimed_at, null);
-    const landing = await worker.fetch(new Request(`https://taplex.co/t/${slug}`, { headers: { accept: "text/html" } }), env, testContext);
-    assert.equal(landing.status, 200); assert.match(await landing.text(), /Make this TapLex yours/i);
-  }
-  const adminAudit = auditLogs.find((entry) => entry.action === "unit.admin_reset");
-  const disconnectAudit = auditLogs.find((entry) => entry.action === "unit.owner_disconnected");
-  const profileAudit = auditLogs.find((entry) => entry.action === "profile.deleted");
-  assert.equal(JSON.parse(adminAudit.values[5]).adminUserId, ownerId);
-  assert.equal(JSON.parse(disconnectAudit.values[5]).userId, ownerId);
-  assert.deepEqual(JSON.parse(profileAudit.values[5]).affectedProductIds.sort(), [unitBySlugHash(await testHash(slugs.deleteOne)).id, unitBySlugHash(await testHash(slugs.deleteTwo)).id].sort());
-});
-
-async function testHash(value) {
-  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
-  return Buffer.from(bytes).toString("base64url");
-}

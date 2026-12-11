@@ -1,6 +1,6 @@
 /* TapLex PWA service worker. Public pages are cached conservatively; account,
    admin, checkout, and API responses always stay network-only. */
-const CACHE_VERSION = "taplex-pwa-2026-07-22-v1";
+const CACHE_VERSION = "taplex-pwa-2026-08-08-v2";
 const PRECACHE = `${CACHE_VERSION}-precache`;
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const IMAGE_CACHE = `${CACHE_VERSION}-images`;
@@ -31,7 +31,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const names = await caches.keys();
     await Promise.all(names.filter((name) => !ACTIVE_CACHES.has(name)).map((name) => caches.delete(name)));
-    if (self.registration.navigationPreload) await self.registration.navigationPreload.enable();
+    // Navigation preload can cancel NFC-launched navigations in iOS standalone
+    // mode. TapLex routes are fast network requests, so keep it disabled.
+    if (self.registration.navigationPreload) await self.registration.navigationPreload.disable();
     await self.clients.claim();
   })());
 });
@@ -79,7 +81,7 @@ function isPrivateRoute(pathname) {
 }
 
 function isTagRoute(pathname) {
-  return /^\/t\/[^/]+/.test(pathname);
+  return /^\/t\/[^/]+/.test(pathname) || /^\/s(?:\/|$)/.test(pathname);
 }
 
 function isPublicProfileRoute(pathname) {

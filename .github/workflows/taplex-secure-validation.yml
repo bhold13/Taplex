@@ -38,5 +38,5 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Rendered HTML tests
-        run: node --test tests/rendered-html.test.mjs
+      - name: Full application and secure NFC tests
+        run: npm run test:local

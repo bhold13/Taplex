@@ -12,6 +12,14 @@ const profileLinks = {
 
 type ProfileType = keyof typeof profileLinks;
 
+const officialWristbands = [
+  { color: "Black", slug: "taplex-nfc-wristband-black", image: "/products/taplex-wristband-black.webp" },
+  { color: "Blue", slug: "taplex-nfc-wristband-blue", image: "/products/taplex-wristband-blue.webp" },
+  { color: "Gray", slug: "taplex-nfc-wristband-gray", image: "/products/taplex-wristband-gray.webp" },
+  { color: "Pink", slug: "taplex-nfc-wristband-pink", image: "/products/taplex-wristband-pink.webp" },
+  { color: "Purple", slug: "taplex-nfc-wristband-purple", image: "/products/taplex-wristband-purple.webp" },
+] as const;
+
 export default function Home() {
   const [profileType, setProfileType] = useState<ProfileType>("Creator");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -38,6 +46,7 @@ export default function Home() {
 
         <nav className={menuOpen ? "nav-links open" : "nav-links"} aria-label="Main navigation">
           <a href="#product" onClick={() => setMenuOpen(false)}>Product</a>
+          <a href="#store" onClick={() => setMenuOpen(false)}>Store</a>
           <a href="#features" onClick={() => setMenuOpen(false)}>Features</a>
           <a href="#profiles" onClick={() => setMenuOpen(false)}>Profiles</a>
           <a href="#pricing" onClick={() => setMenuOpen(false)}>Pricing</a>
@@ -65,6 +74,7 @@ export default function Home() {
           <div className="hero-actions">
             <a className="button button-gold" href="/order">Order Your TapLex <span>→</span></a>
             <a className="button button-outline" href="/signup">Create Your Page <span>↗</span></a>
+            <a className="button button-outline" href="/nfc-demo">Watch NFC Demo <span>)))</span></a>
           </div>
           <div className="proof-row" aria-label="TapLex benefits">
             <span><b>ϟ</b> Instant sharing</span>
@@ -131,7 +141,20 @@ export default function Home() {
             <li><span>✓</span><div><b>Update anytime</b><small>Change your links without replacing your tag.</small></div></li>
             <li><span>✓</span><div><b>Built for your brand</b><small>A clean profile that looks like you.</small></div></li>
           </ul>
-          <a className="text-link" href="#pricing">Explore TapLex products <span>→</span></a>
+          <div className="product-links"><a className="text-link" href="#store">Explore TapLex products <span>→</span></a><a className="text-link" href="/nfc-demo">See events & experiences <span>↗</span></a></div>
+        </div>
+      </section>
+
+      <section className="section home-store-section" id="store">
+        <div className="home-store-heading">
+          <div><p className="eyebrow"><span /> Official TapLex store</p><h2>Choose your color.<br /><em>Start connecting.</em></h2></div>
+          <div><p>These are the five TapLex NFC wristbands currently available in the secure store. Every color includes your permanent TapLex profile, NFC tap access, printed QR backup, and activation support.</p><a className="text-link" href="/order">Shop all TapLex products <span>→</span></a></div>
+        </div>
+        <div className="home-store-grid" aria-label="Available TapLex wristbands">
+          {officialWristbands.map((product) => <article key={product.slug}>
+            <a className="home-store-image" href={`/order#${product.slug}`}><img src={product.image} alt={`${product.color} TapLex waterproof silicone NFC wristband with QR code`} loading="lazy" /></a>
+            <div><span>Official TapLex color</span><h3>TapLex NFC Wristband — {product.color}</h3><p>Waterproof silicone wristband with one-tap sharing and QR backup.</p><div><b>$50</b><a href={`/order#${product.slug}`}>Order {product.color} <span>→</span></a></div></div>
+          </article>)}
         </div>
       </section>
 
@@ -254,7 +277,7 @@ export default function Home() {
       <footer>
         <a className="brand footer-brand" href="#top"><span className="brand-mark"><img src="/taplex-logo.webp" alt="" /></span><span className="brand-name">TapLex</span></a>
         <p>Premium NFC networking for people building something real.</p>
-        <div><a href="#product">Product</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#about">About</a><a href="/order">Store</a><a href="/dashboard">My Profile</a><a href="/admin">Owner Login</a><a href="https://www.instagram.com/bholddageneral/" target="_blank" rel="noreferrer">Contact</a></div>
+        <div><a href="#product">Product</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#about">About</a><a href="/nfc-demo">NFC Demo</a><a href="/order">Store</a><a href="/dashboard">Member Login</a><a href="https://www.instagram.com/bholddageneral/" target="_blank" rel="noreferrer">Contact</a></div>
         <small>© 2026 TapLex. Networking Never Stops.</small>
       </footer>
     </main>

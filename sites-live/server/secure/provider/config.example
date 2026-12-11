@@ -1,0 +1,6 @@
+AWS_REGION=us-west-2
+TAPLEX_SECRET_PREFIX=taplex-secure/tags
+TAPLEX_PROVIDER_JOURNAL=/var/lib/taplex-provider/commissioning.sqlite
+PORT=8788
+# Leave this disabled until the key-store recovery rehearsal passes.
+TAPLEX_ENABLE_PROVISIONING=disabled

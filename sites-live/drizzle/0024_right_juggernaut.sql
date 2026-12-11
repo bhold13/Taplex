@@ -1,0 +1,1 @@
+ALTER TABLE `experience_contacts` ADD `responses_json` text DEFAULT '{}' NOT NULL;

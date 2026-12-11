@@ -1,0 +1,1 @@
+import{requireTapLexUser}from"@/app/user-auth";import AssetManager from"@/components/customer/asset-manager";import{listOwnerAssets}from"@/lib/assets";export const dynamic="force-dynamic";export default async function Page(){const u=await requireTapLexUser("/dashboard/assets");return <AssetManager initialAssets={await listOwnerAssets(u.email)}/>}

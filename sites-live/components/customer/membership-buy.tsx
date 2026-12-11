@@ -1,0 +1,7 @@
+"use client";
+import { useState } from "react";
+export default function MembershipBuy({tierId,slug,disabled=false}:{tierId:string;slug:string;disabled?:boolean}){
+ const[busy,setBusy]=useState(false),[error,setError]=useState(""),[accepted,setAccepted]=useState(false);
+ async function buy(){setBusy(true);setError("");try{const r=await fetch("/api/memberships/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tierId,acceptTerms:accepted})});const d=await r.json() as {signIn?:boolean;url?:string;error?:string};if(d.signIn){window.location.assign("/login?return_to="+encodeURIComponent("/m/"+slug));return;}if(!r.ok||!d.url)throw new Error(d.error||"Checkout unavailable.");const url=new URL(d.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com")throw new Error("Invalid checkout link.");window.location.assign(url.href);}catch(e){setError(e instanceof Error?e.message:"Checkout unavailable.");setBusy(false);}}
+ return <div className="membership-buy"><label><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)} disabled={disabled||busy}/> I accept the membership terms below.</label><button className="button button-gold" disabled={disabled||busy||!accepted} onClick={()=>void buy()}>{disabled?"Owner preview":busy?"Opening checkout…":"Buy membership"}</button>{error?<p role="alert">{error}</p>:null}</div>;
+}

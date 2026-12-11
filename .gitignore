@@ -23,3 +23,13 @@ firebase-service-account*.json
 Thumbs.db
 .vscode/
 .idea/
+
+# Private working copies and local runtime artifacts
+/work/
+.sites-runtime/
+.wrangler/
+dist/
+*.tar.gz
+*.tsbuildinfo
+.dev.vars*
+

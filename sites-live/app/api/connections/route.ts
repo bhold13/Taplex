@@ -15,7 +15,10 @@ export async function POST(request: Request) {
   try {
     const body = await request.json() as { handle?: unknown };
     const saved = await saveConnection(auth.user.email, body.handle);
-    return Response.json({ ...saved, message: saved.created ? "Saved to People I Met." : "This person is already saved." });
+    const message = saved.sharedBack
+      ? saved.created ? "Contacts exchanged. You are now saved to each other's TapLex connections." : "Contacts already exchanged."
+      : saved.created ? "Contact saved. Publish your profile to send yours back automatically." : "This contact is already saved.";
+    return Response.json({ ...saved, message });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Connection could not be saved." }, { status: 400 });
   }

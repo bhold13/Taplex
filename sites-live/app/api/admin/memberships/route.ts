@@ -1,0 +1,5 @@
+import { authorizeAdminApi } from "@/lib/admin";
+import { createMembershipProgram, createMembershipTier, membershipOverview } from "@/lib/memberships";
+export const dynamic="force-dynamic";
+export async function GET(request:Request){const auth=await authorizeAdminApi(request);if(!auth.ok)return auth.response;try{return Response.json(await membershipOverview(),{headers:{"Cache-Control":"no-store"}})}catch(e){return Response.json({error:e instanceof Error?e.message:"Memberships could not load."},{status:500})}}
+export async function POST(request:Request){const auth=await authorizeAdminApi(request);if(!auth.ok)return auth.response;try{const body=await request.json() as Record<string,unknown>;const result=body.action==="create_program"?await createMembershipProgram(auth.user.email,body):body.action==="create_tier"?await createMembershipTier(body):null;if(!result)throw new Error("Unknown membership action.");return Response.json(result,{status:201})}catch(e){return Response.json({error:e instanceof Error?e.message:"Membership update failed."},{status:400})}}

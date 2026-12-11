@@ -1,7 +1,8 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, or, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { products } from "@/db/schema";
 
+export const OFFICIAL_TAPLEX_PRODUCT_IDS = ["7d5177a8-6f10-4aa9-8c25-5f4f4c1a0101","7d5177a8-6f10-4aa9-8c25-5f4f4c1a0102","7d5177a8-6f10-4aa9-8c25-5f4f4c1a0103","7d5177a8-6f10-4aa9-8c25-5f4f4c1a0104","7d5177a8-6f10-4aa9-8c25-5f4f4c1a0105"];
 export type ProductRecord = typeof products.$inferSelect;
 
 export type ProductInput = {
@@ -34,7 +35,7 @@ export async function listPublicProducts() {
   const rows = await getDb()
     .select()
     .from(products)
-    .where(eq(products.active, true))
+    .where(and(eq(products.active, true), eq(products.archived, false), or(eq(products.storeScope,"taplex"),inArray(products.id,OFFICIAL_TAPLEX_PRODUCT_IDS))))
     .orderBy(asc(products.name));
   return rows.filter((row) => !row.trackInventory || row.inventory > 0);
 }

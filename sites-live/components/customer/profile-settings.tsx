@@ -4,7 +4,7 @@ import { FormEvent, useState } from "react";
 import { readApiResponse } from "@/lib/client-response";
 import PwaSettings from "@/components/pwa/pwa-settings";
 
-export default function ProfileSettings({ handle, onManageTags }: { handle: string; onManageTags: () => void }) {
+export default function ProfileSettings({ handle }: { handle: string }) {
   const [showDelete, setShowDelete] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,7 +23,7 @@ export default function ProfileSettings({ handle, onManageTags }: { handle: stri
       });
       const data = await readApiResponse<{ affectedProductIds?: string[] }>(response);
       if (!response.ok) throw new Error(data.error || "Your profile could not be deleted.");
-      setMessage(`Profile deleted. ${data.affectedProductIds?.length || 0} connected tag${data.affectedProductIds?.length === 1 ? " is" : "s are"} ready to be claimed again.`);
+      setMessage("Profile deleted. Any connected products are protected. TapLex support can help with reassignment.");
       window.setTimeout(() => window.location.assign("/"), 900);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Your profile could not be deleted.");
@@ -35,11 +35,10 @@ export default function ProfileSettings({ handle, onManageTags }: { handle: stri
     <div className="profile-settings-stack">
       <PwaSettings />
       <section className="editor-panel profile-settings-overview">
-        <div className="editor-panel-heading"><div><h2>Profile Settings</h2><p>Manage your public page and the permanent tags connected to it.</p></div><span>@{handle}</span></div>
-        <div className="profile-setting-row"><span><b>Disconnect a tag</b><small>Release only one tag. Your profile and all other tags stay active.</small></span><button type="button" onClick={onManageTags}>Manage my tags</button></div>
+        <div className="editor-panel-heading"><div><h2>Profile Settings</h2><p>Manage your public page and account preferences.</p></div><span>@{handle}</span></div>
       </section>
       <section className="editor-panel profile-danger-zone">
-        <div><span>DANGER ZONE</span><h2>Delete Profile</h2><p>Your public profile and its content will be removed. Every connected TapLex tag will safely return to the signup and claim flow without changing its permanent NFC/QR URL.</p></div>
+        <div><span>DANGER ZONE</span><h2>Delete Profile</h2><p>Your public profile and its content will be removed. Any connected product will remain protected.</p></div>
         <button type="button" onClick={() => { setShowDelete(true); setConfirmation(""); setError(""); setMessage(""); }}>Delete Profile</button>
         <small>Your TapLex account remains available. Deleting a profile does not cancel a paid Pro subscription.</small>
       </section>
@@ -52,7 +51,7 @@ export default function ProfileSettings({ handle, onManageTags }: { handle: stri
         <span className="taplex-modal-eyebrow danger">DELETE PUBLIC PROFILE</span>
         <h2 id="delete-profile-title">Delete @{handle}?</h2>
         <p>Your public profile will be removed and its links, gallery, contact details, and location will be cleared.</p>
-        <div className="taplex-warning-card"><b>Your NFC/QR link will remain active, but it will no longer point to this profile.</b><span>All connected tags will return to the TapLex signup and claim flow. Their slugs, serial numbers, QR codes, and permanent URLs stay unchanged.</span></div>
+        <div className="taplex-warning-card"><b>This permanently removes your public profile content.</b><span>Contact TapLex support if a connected product needs to be reassigned afterward.</span></div>
         <form onSubmit={(event) => void deleteProfile(event)}>
           <label className="taplex-modal-field"><span>Type DELETE to confirm</span><input autoFocus autoComplete="off" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
           {error ? <p className="taplex-modal-error" role="alert">{error}</p> : null}

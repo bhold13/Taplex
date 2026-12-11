@@ -40,3 +40,22 @@ next-env.d.ts
 /.sites-runtime/
 /outputs/
 /work/
+
+# Non-secret deployment variable names only
+!.env.example
+__pycache__/
+*.pyc
+
+# Protected provider local state and isolated AWS SDK install
+/server/secure/provider/node_modules/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+!.env.example
+.dev.vars*
+*.tar.gz
+*.tsbuildinfo
+
+!.dev.vars.example

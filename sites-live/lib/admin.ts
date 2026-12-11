@@ -1,8 +1,10 @@
-import { getChatGPTUser, type ChatGPTUser } from "@/app/chatgpt-auth";
+import { redirect } from "next/navigation";
+import { getTapLexUser } from "@/app/user-auth";
+import type { TapLexUser } from "@/lib/taplex-auth";
 import { runtimeEnv } from "@/lib/runtime";
 
 type AdminAuthorization =
-  | { ok: true; user: ChatGPTUser }
+  | { ok: true; user: TapLexUser }
   | { ok: false; response: Response };
 
 export function isConfiguredAdmin(email: string): boolean {
@@ -14,7 +16,7 @@ export function isConfiguredAdmin(email: string): boolean {
 }
 
 export async function authorizeAdminApi(request: Request): Promise<AdminAuthorization> {
-  const user = await getChatGPTUser();
+  const user = await getTapLexUser();
   if (!user) {
     return { ok: false, response: Response.json({ error: "Sign in is required." }, { status: 401 }) };
   }
@@ -37,4 +39,12 @@ export async function authorizeAdminApi(request: Request): Promise<AdminAuthoriz
   }
 
   return { ok: true, user };
+}
+
+export async function requireAdminPage(returnTo: string): Promise<TapLexUser> {
+  const user = await getTapLexUser();
+  const safeReturnTo = returnTo.startsWith("/admin") && !returnTo.startsWith("//") ? returnTo : "/admin";
+  if (!user) redirect(`/login?return_to=${encodeURIComponent(safeReturnTo)}`);
+  if (!runtimeEnv.ADMIN_EMAIL || !isConfiguredAdmin(user.email)) redirect("/dashboard?notice=owner-access-required");
+  return user;
 }

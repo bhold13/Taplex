@@ -50,6 +50,139 @@
       "when": 1784409408052,
       "tag": "0006_icy_shinko_yamashiro",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1785302245563,
+      "tag": "0007_green_ultron",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1786464004833,
+      "tag": "0008_furry_beyonder",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1786464032961,
+      "tag": "0009_daily_toxin",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1786489359316,
+      "tag": "0010_gifted_rattler",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1787187751498,
+      "tag": "0011_grey_spyke",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1787942607684,
+      "tag": "0012_mighty_hellion",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1788284468078,
+      "tag": "0013_hard_psylocke",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1788286388713,
+      "tag": "0014_nice_layla_miller",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1788744328023,
+      "tag": "0015_brown_violations",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1789010774447,
+      "tag": "0016_sturdy_kid_colt",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1789011579598,
+      "tag": "0017_demonic_eddie_brock",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1789357596511,
+      "tag": "0018_clumsy_ozymandias",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1791912949161,
+      "tag": "0019_parallel_molly_hayes",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1791933702182,
+      "tag": "0020_thankful_tattoo",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1791934944972,
+      "tag": "0021_nifty_carnage",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1794016045512,
+      "tag": "0022_omniscient_shocker",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1794017252704,
+      "tag": "0023_ambitious_phil_sheldon",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1794017911193,
+      "tag": "0024_right_juggernaut",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1794451103868,
+      "tag": "0025_organic_microchip",
+      "breakpoints": true
     }
   ]
 }

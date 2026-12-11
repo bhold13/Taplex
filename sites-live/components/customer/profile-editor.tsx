@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import ShareButton from "@/components/share-button";
-import MyNfcProducts from "@/components/customer/my-nfc-products";
+import ProductManagement from "@/components/customer/product-management";
 import ProfileSettings from "@/components/customer/profile-settings";
 import SocialGlyph from "@/components/customer/social-glyph";
 import { optimizeImageUpload } from "@/lib/client-image";
@@ -21,6 +21,7 @@ import {
   socialPlatforms,
   supportPlatforms,
   videoPlatforms,
+  videoEmbedUrl,
   type ProfileSkin,
   type TapLexBooking,
   type TapLexBookingStatus,
@@ -28,7 +29,7 @@ import {
   type TapLexProfile,
 } from "@/lib/profile-model";
 
-type EditorTab = "content" | "design" | "settings";
+type EditorTab = "content" | "store" | "design" | "settings";
 type SaveState = "saved" | "unsaved" | "saving" | "error";
 type RedeemState = "idle" | "redeeming" | "error" | "success";
 type ProCheckoutState = "idle" | "loading" | "error";
@@ -107,11 +108,11 @@ const locationRegions: Record<string, readonly { value: string; label: string }[
   ].map(([value, label]) => ({ value, label })),
 };
 
-export default function ProfileEditor({ initialProfile, initialBookings, accountName, authSource, selectedSkin = null }: { initialProfile: TapLexProfile; initialBookings: TapLexBooking[]; accountName: string; authSource: "email" | "google" | "apple" | "magic" | "chatgpt"; selectedSkin?: ProfileSkin | null }) {
+export default function ProfileEditor({ initialProfile, initialBookings, accountName, authSource, selectedSkin = null, initialSection = "" }: { initialProfile: TapLexProfile; initialBookings: TapLexBooking[]; accountName: string; authSource: "email" | "google" | "apple" | "magic" | "chatgpt"; selectedSkin?: ProfileSkin | null; initialSection?: string }) {
   const selectedSkinDetails = selectedSkin ? profileSkins.find((skin) => skin.id === selectedSkin) : null;
   const skinNeedsSaving = Boolean(selectedSkin && initialProfile.skin !== selectedSkin);
   const [profile, setProfile] = useState(() => selectedSkin ? { ...initialProfile, skin: selectedSkin } : initialProfile);
-  const [tab, setTab] = useState<EditorTab>(selectedSkin ? "design" : "content");
+  const [tab, setTab] = useState<EditorTab>(selectedSkin ? "design" : initialSection === "store" ? "store" : "content");
   const [saveState, setSaveState] = useState<SaveState>(skinNeedsSaving ? "unsaved" : "saved");
   const [message, setMessage] = useState(selectedSkinDetails ? `${selectedSkinDetails.name} selected from the TapLex gallery. Review it, then save or open My Profile.` : "");
   const [socialError, setSocialError] = useState("");
@@ -144,6 +145,34 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const draftReadyRef = useRef(false);
+  const draftKey = `taplex-profile-draft:${initialProfile.id}`;
+
+  useEffect(() => {
+    let restoreFrame: number | undefined;
+    try {
+      const raw = window.localStorage.getItem(draftKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as { profile?: TapLexProfile };
+        if (saved.profile?.id === initialProfile.id) {
+          restoreFrame = window.requestAnimationFrame(() => {
+            setProfile({ ...initialProfile, ...saved.profile, id: initialProfile.id });
+            setSaveState("unsaved");
+            setMessage("Your unsaved setup was restored from this device.");
+          });
+        }
+      }
+    } catch { /* Local draft recovery is best-effort. */ }
+    draftReadyRef.current = true;
+    return () => {
+      if (restoreFrame !== undefined) window.cancelAnimationFrame(restoreFrame);
+    };
+  }, [draftKey, initialProfile]);
+
+  useEffect(() => {
+    if (!draftReadyRef.current || saveState === "saved") return;
+    try { window.localStorage.setItem(draftKey, JSON.stringify({ profile, savedAt: new Date().toISOString() })); } catch { /* ignore */ }
+  }, [draftKey, profile, saveState]);
 
   const socials = useMemo(() => profile.links.filter((link) => link.kind === "social"), [profile.links]);
   const mainLinks = useMemo(() => profile.links.filter((link) => link.kind === "link"), [profile.links]);
@@ -464,6 +493,7 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
       const data = await readApiResponse<{ profile?: TapLexProfile }>(response);
       if (!response.ok || !data.profile) throw new Error(data.error ?? "Your profile could not be saved.");
       setProfile(data.profile);
+      try { window.localStorage.removeItem(draftKey); } catch { /* ignore */ }
       setSaveState("saved");
       setMessage(openProfile ? "Opening your profile…" : nextPublished ? "Your TapLex is live." : "Changes saved.");
       if (openProfile) window.location.assign(`/p/${data.profile.handle}`);
@@ -515,6 +545,30 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
     finally { if (galleryInputRef.current) galleryInputRef.current.value = ""; }
   }
 
+  async function replaceGalleryPhoto(id: string, file: File) {
+    const previousState = saveState;
+    setSaveState("saving");
+    try {
+      const optimized = await optimizeImageUpload(file);
+      const form = new FormData(); form.set("id", id); form.set("image", optimized, optimized.name);
+      const response = await fetch("/api/profile/gallery", { method: "PATCH", body: form });
+      const data = await readApiResponse<{ item?: TapLexProfile["gallery"][number] }>(response);
+      if (!response.ok || !data.item) throw new Error(data.error ?? "Photo could not be replaced.");
+      setProfile((current) => ({ ...current, gallery: current.gallery.map((item) => item.id === id ? { ...item, imageKey: data.item!.imageKey } : item) }));
+      setSaveState(previousState === "saved" ? "saved" : "unsaved");
+      setMessage("Photo replaced. Your description and gallery position are preserved.");
+    } catch (error) { setSaveState("error"); setMessage(error instanceof Error ? error.message : "Photo could not be replaced."); }
+  }
+
+  async function updateGalleryDescription(id: string, caption: string) {
+    setSaveState("saving");
+    const response = await fetch("/api/profile/gallery", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, caption }) });
+    const data = await readApiResponse<{ item?: TapLexProfile["gallery"][number] }>(response);
+    if (!response.ok || !data.item) { setSaveState("error"); setMessage(data.error ?? "Photo description could not be saved."); return; }
+    setProfile((current) => ({ ...current, gallery: current.gallery.map((item) => item.id === id ? data.item! : item) }));
+    setSaveState("saved"); setMessage("Photo description saved.");
+  }
+
   async function removeGallery(id: string) { setSaveState("saving"); const response = await fetch(`/api/profile/gallery?id=${encodeURIComponent(id)}`, { method: "DELETE" }); const data = await readApiResponse<Record<string, never>>(response); if (!response.ok) { setSaveState("error"); setMessage(data.error ?? "Photo could not be removed."); return; } setProfile((current) => ({ ...current, gallery: current.gallery.filter((item) => item.id !== id) })); setSaveState("saved"); setMessage("Work photo removed."); }
 
   return (
@@ -522,12 +576,12 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
       <aside className="profile-app-nav">
         <Link className="profile-app-brand" href="/"><LogoCrop /><span>TapLex</span></Link>
         <nav aria-label="Customer dashboard">
-          <Link className="nav-secondary" href="/"><NavIcon name="home" />Home</Link>
+          <Link className="nav-secondary" href="/dashboard"><NavIcon name="home" />Overview</Link>
           <a href={`/p/${profile.handle}`} onClick={(event) => { event.preventDefault(); void persist(true, true); }}><NavIcon name="profile" />My Profile</a>
           <a className="selected" href="#editor" aria-current="page"><NavIcon name="edit" />Edit Profile</a>
           <Link href="/connections"><NavIcon name="connections" />People I Met</Link>
-          <a href="#my-nfc" onClick={(event) => { event.preventDefault(); setTab("content"); window.setTimeout(() => document.getElementById("my-nfc")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0); }}><NavIcon name="external" />My NFC</a>
-          <Link className="nav-secondary" href="/order"><NavIcon name="bag" />Products</Link>
+          <Link href="/my-connections"><NavIcon name="connections" />My Connections</Link>
+          <a className={tab === "store" ? "selected" : "nav-secondary"} href="#store" onClick={(event) => { event.preventDefault(); setTab("store"); }}><NavIcon name="bag" />My Store {profile.isPro ? "" : "· Pro"}</a>
         </nav>
         <div className="profile-account">
           <Avatar profile={profile} small />
@@ -557,6 +611,7 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
           </div>
           <div className="editor-tabs" role="tablist" aria-label="Profile editor sections">
             <button type="button" role="tab" aria-selected={tab === "content"} onClick={() => setTab("content")}>Content</button>
+            <button type="button" role="tab" aria-selected={tab === "store"} onClick={() => setTab("store")}>Store</button>
             <button type="button" role="tab" aria-selected={tab === "design"} onClick={() => setTab("design")}>Design</button>
             <button type="button" role="tab" aria-selected={tab === "settings"} onClick={() => setTab("settings")}>Settings</button>
           </div>
@@ -565,7 +620,6 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
 
           {tab === "content" ? (
             <div className="editor-stack">
-              <MyNfcProducts />
               <section className="editor-panel profile-details-panel">
                 <div className="editor-panel-heading"><div><h2>Profile</h2><p>Start with guided fill-ins or type everything your way.</p></div><span>MAKE IT YOURS</span></div>
                 <div className="profile-starter-panel">
@@ -583,14 +637,14 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
                   <EditorField label="Display name" value={profile.displayName} maxLength={60} onChange={(value) => updateProfile("displayName", value)} />
                   <EditorField label="TapLex handle" value={profile.handle} maxLength={30} prefix="taplex.co/p/" onChange={(value) => updateProfile("handle", value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))} />
                   <EditorField label="Headline" value={profile.headline} maxLength={80} onChange={(value) => updateProfile("headline", value)} />
-                  <EditorField label="Bio" value={profile.bio} maxLength={220} multiline onChange={(value) => updateProfile("bio", value)} />
+                  <EditorField label="Bio" value={profile.bio} maxLength={300} multiline onChange={(value) => updateProfile("bio", value)} />
                 </div>
               </section>
 
               <section className="editor-panel gallery-editor-panel">
                 <div className="editor-panel-heading"><div><h2>Work gallery</h2><p>Upload photos of your art, cuts, products, projects, events, or other work.</p></div><button type="button" disabled={profile.gallery.length >= 12 || saveState === "saving"} onClick={() => galleryInputRef.current?.click()}>{profile.gallery.length >= 12 ? "12/12" : "+ Add photos"}</button></div>
                 <input ref={galleryInputRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(event) => { const files = Array.from(event.target.files ?? []).slice(0, Math.max(0, 12 - profile.gallery.length)); void (async () => { for (const file of files) await uploadGallery(file); })(); }} />
-                {profile.gallery.length ? <div className="gallery-editor-grid">{profile.gallery.map((item, index) => <article key={item.id}><img src={profileImageUrl(item.imageKey)} alt={item.altText || item.caption || `Work sample ${index + 1}`} /><span><b>{item.caption || `Work sample ${index + 1}`}</b><small>{item.altText}</small></span><button type="button" onClick={() => void removeGallery(item.id)} aria-label={`Remove work photo ${index + 1}`}>Remove</button></article>)}</div> : <p className="editor-empty">No work photos yet. Add your best work when you’re ready.</p>}
+                {profile.gallery.length ? <div className="gallery-editor-grid">{profile.gallery.map((item, index) => <article key={item.id}><img src={profileImageUrl(item.imageKey)} alt={item.altText || item.caption || `Work sample ${index + 1}`} /><label><span>Photo description (optional)</span><textarea value={item.caption} maxLength={120} placeholder="Optional. Leave blank to show only the photo." onChange={(event) => setProfile((current) => ({ ...current, gallery: current.gallery.map((photo) => photo.id === item.id ? { ...photo, caption: event.target.value } : photo) }))} /></label><div className="gallery-photo-actions"><label className="item-edit-button">Replace photo<input type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={saveState === "saving"} onChange={(event) => { const file = event.target.files?.[0]; if (file) void replaceGalleryPhoto(item.id, file); event.target.value = ""; }} /></label><button type="button" onClick={() => void updateGalleryDescription(item.id, item.caption)}>Save description</button><button type="button" onClick={() => void removeGallery(item.id)} aria-label={`Remove work photo ${index + 1}`}>Remove</button></div></article>)}</div> : <p className="editor-empty">No work photos yet. Add your best work when you’re ready.</p>}
                 <small className="gallery-help">JPG, PNG, or WebP · up to 12 photos · large phone images are optimized before upload.</small>
               </section>
 
@@ -628,7 +682,7 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
                 <div className="editor-panel-heading"><div><h2>Social icons</h2><p>{profile.isPro ? `${socials.length} added · unlimited with Pro` : `${socials.length}/4 included on Free`}</p></div><button type="button" disabled={!socialAccess} title={!socialAccess ? "Unlock Pro to add unlimited social icons" : undefined} onClick={() => { if (socialAccess) setAddingSocial((open) => !open); }}>{socialAccess ? "+ Add social" : "4/4 · Pro"}</button></div>
                 <p className="editor-panel-copy">Type only your @username on supported platforms—we build the profile link for you. Bandcamp and Audiomack are included for artists.</p>
                 <div className="social-editor-list">
-                  {socials.map((link) => <SocialEditorItem key={link.id} link={link} onToggle={() => replaceLink(link.id, { active: !link.active })} onRemove={() => removeLink(link.id)} />)}
+                  {socials.map((link) => <SocialEditorItem key={link.id} link={link} onChange={(patch) => replaceLink(link.id, patch)} onToggle={() => replaceLink(link.id, { active: !link.active })} onRemove={() => removeLink(link.id)} />)}
                   {socials.length === 0 ? <p className="editor-empty">Add the social accounts you want people to reach first.</p> : null}
                 </div>
                 {!socialAccess ? <p className="pro-lock-message">You reached the four-icon Free limit. Your existing icons stay live; Pro unlocks unlimited socials.</p> : null}
@@ -647,23 +701,23 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
               </section>
 
               <section className="editor-panel module-panel">
-                <div className="editor-panel-heading"><div><h2>Videos</h2><p>Give video its own spotlight—not another generic link.</p></div><button type="button" onClick={() => setAddingVideo((open) => !open)}>+ Add video</button></div>
+                <div className="editor-panel-heading"><div><h2>Videos</h2><p>Add multiple featured videos. Each appears on your public profile.</p></div><button type="button" onClick={() => setAddingVideo((open) => !open)}>+ Add video</button></div>
                 <div className="module-editor-list">
-                  {videos.map((link) => <ModuleEditorItem key={link.id} link={link} mark="▶" detail={shortUrl(link.url)} onToggle={() => replaceLink(link.id, { active: !link.active })} onRemove={() => removeLink(link.id)} />)}
-                  {videos.length === 0 ? <p className="editor-empty">Add a YouTube, Vimeo, or TikTok video.</p> : null}
+                  {videos.map((link) => <ModuleEditorItem key={link.id} link={link} mark="▶" detail={`${shortUrl(link.url)}${videoEmbedUrl(link.platform, link.url) ? "" : " · Opens as a video link"}`} onChange={(patch) => replaceLink(link.id, patch)} onToggle={() => replaceLink(link.id, { active: !link.active })} onRemove={() => removeLink(link.id)} />)}
+                  {videos.length === 0 ? <p className="editor-empty">Add YouTube, Vimeo, or TikTok videos. Multiple featured videos are supported.</p> : null}
                 </div>
                 {addingVideo ? <form className="module-add-form" onSubmit={addVideo}>
                   <select aria-label="Video platform" value={videoDraft.platform} onChange={(event) => setVideoDraft((draft) => ({ ...draft, platform: event.target.value }))}>{videoPlatforms.map((platform) => <option key={platform.id} value={platform.id}>{platform.name}</option>)}</select>
                   <input aria-label="Video title" placeholder="Video title" required maxLength={70} value={videoDraft.title} onChange={(event) => setVideoDraft((draft) => ({ ...draft, title: event.target.value }))} />
                   <input aria-label="Video URL" type="url" placeholder={videoPlatforms.find((platform) => platform.id === videoDraft.platform)?.placeholder} required value={videoDraft.url} onChange={(event) => setVideoDraft((draft) => ({ ...draft, url: event.target.value }))} />
-                  <div><button type="submit">Add video</button><button type="button" className="quiet" onClick={() => setAddingVideo(false)}>Cancel</button></div>
+                  <small>Direct video links play here. Other valid platform links open as clickable cards and will not block saving.</small><div><button type="submit">Add video</button><button type="button" className="quiet" onClick={() => setAddingVideo(false)}>Cancel</button></div>
                 </form> : null}
               </section>
 
               <section className="editor-panel module-panel support-editor-panel">
                 <div className="editor-panel-heading"><div><h2>Support Me</h2><p>Add a username or secure payment link. TapLex builds the button and QR code.</p></div><button type="button" onClick={() => { setAddingSupport((open) => !open); setModuleError(""); }}>+ Add payment</button></div>
                 <div className="module-editor-list">
-                  {supportLinks.map((link) => <ModuleEditorItem key={link.id} link={link} mark="$" detail={link.description} onToggle={() => replaceLink(link.id, { active: !link.active })} onRemove={() => removeLink(link.id)} />)}
+                  {supportLinks.map((link) => <ModuleEditorItem key={link.id} link={link} mark="$" detail={link.description} onChange={(patch) => replaceLink(link.id, patch)} onToggle={() => replaceLink(link.id, { active: !link.active })} onRemove={() => removeLink(link.id)} />)}
                   {supportLinks.length === 0 ? <p className="editor-empty">Accept support through Cash App, Venmo, Zelle, PayPal, Stripe, Square, Apple Pay, or Google Pay.</p> : null}
                 </div>
                 {addingSupport ? <form className="module-add-form compact" onSubmit={addSupport}>
@@ -676,10 +730,10 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
 
               <section className="editor-panel module-panel booking-editor-panel">
                 <div className="editor-panel-heading"><div><h2>Booking & services <em className="pro-badge">PRO</em></h2><p>Take requests directly on TapLex or connect the booking page you already use.</p></div><button type="button" disabled={!bookingAccess} title={!bookingAccess ? "Redeem a founder code to unlock TapLex Pro" : undefined} onClick={() => { if (bookingAccess) setAddingBooking((open) => !open); }}>{bookingAccess ? "+ Add service" : "Locked"}</button></div>
-                <div className="booking-connect-strip"><span>Use TapLex Booking, Booksy, Calendly, Square, Acuity, Google, or any booking page.</span><b>Direct TapLex requests arrive in your inbox below.</b></div>
+                <div className="booking-connect-strip"><span>Use TapLex Booking, Booksy, Calendly, Square, Acuity, Google, or any booking page.</span><b>Direct TapLex requests appear below and send an alert to your account email. External providers manage their own notifications.</b></div>
                 {!bookingAccess ? <p className="pro-lock-message">Redeem your founder code above to list services and receive bookings.</p> : null}
                 <div className="module-editor-list">
-                  {bookings.map((link) => <ModuleEditorItem key={link.id} link={link} mark="□" detail={[link.priceLabel, link.durationMinutes ? `${link.durationMinutes} min` : "", bookingProviderName(link.platform)].filter(Boolean).join(" · ")} onToggle={() => replaceLink(link.id, { active: !link.active })} onRemove={() => removeLink(link.id)} />)}
+                  {bookings.map((link) => <ModuleEditorItem key={link.id} link={link} mark="□" detail={[link.priceLabel, link.durationMinutes ? `${link.durationMinutes} min` : "", bookingProviderName(link.platform)].filter(Boolean).join(" · ")} onChange={(patch) => replaceLink(link.id, patch)} onToggle={() => replaceLink(link.id, { active: !link.active })} onRemove={() => removeLink(link.id)} />)}
                   {bookings.length === 0 ? <p className="editor-empty">List a haircut, consultation, styling session, class, or other bookable service.</p> : null}
                 </div>
                 {addingBooking ? <form className="module-add-form booking-add-form" onSubmit={addBooking}>
@@ -693,12 +747,13 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
                 </form> : null}
               </section>
 
-              {profile.isPro || appointments.length ? <section className="editor-panel booking-inbox-panel">
+              {profile.isPro || appointments.length ? <section className="editor-panel booking-inbox-panel" id="booking-inbox">
                 <div className="editor-panel-heading"><div><h2>Booking inbox</h2><p>Direct TapLex requests appear here for you to manage.</p></div><button type="button" onClick={() => void refreshBookings()} disabled={bookingInboxState === "loading"}>{bookingInboxState === "loading" ? "Refreshing…" : "Refresh"}</button></div>
                 {bookingInboxMessage ? <p className="booking-inbox-message error" role="alert">{bookingInboxMessage}</p> : null}
                 <div className="booking-inbox-list">
                   {appointments.map((booking) => <article className="booking-inbox-card" key={booking.id}>
                     <div className="booking-inbox-card-top"><span><small>{booking.serviceTitle}</small><b>{booking.customerName}</b></span><em className={`booking-status ${booking.status}`}>{booking.status}</em></div>
+                    <p className="booking-email-status">{booking.emailNotification === "sent" ? "Email alert sent to your account email." : booking.emailNotification === "pending" ? "Email alert has not been sent. Your request is saved here. Refresh to retry recent alerts." : "This request predates email alerts."}</p>
                     <dl><div><dt>Date</dt><dd>{formatBookingDate(booking.requestedDate)}</dd></div><div><dt>Requested time</dt><dd>{formatBookingTime(booking.requestedTime)}</dd></div></dl>
                     <div className="booking-customer-contact">{booking.customerEmail ? <a href={`mailto:${booking.customerEmail}`}>{booking.customerEmail}</a> : null}{booking.customerPhone ? <a href={`tel:${booking.customerPhone}`}>{booking.customerPhone}</a> : null}</div>
                     {booking.notes ? <p>{booking.notes}</p> : null}
@@ -717,16 +772,31 @@ export default function ProfileEditor({ initialProfile, initialBookings, account
                   <EditorField label="Public phone" type="tel" value={profile.contactPhone} maxLength={32} onChange={(value) => updateProfile("contactPhone", value)} />
                 </div>
               </section>
+
+              <section className="editor-panel contact-capture-editor">
+                <div className="editor-panel-heading"><div><h2>Join My Phone/Email List</h2><p>Add a lightweight, optional contact form to your current profile.</p></div><button type="button" className={`link-toggle ${profile.contactCapture.enabled ? "on" : ""}`} aria-label={`${profile.contactCapture.enabled ? "Disable" : "Enable"} contact form`} onClick={() => updateProfile("contactCapture", { ...profile.contactCapture, enabled: !profile.contactCapture.enabled })}><i /></button></div>
+                <div className="editor-fields">
+                  <label className="editor-field wide"><span>Section title<small>{profile.contactCapture.title.length}/70</small></span><input list="contact-title-options" value={profile.contactCapture.title} maxLength={70} onChange={(event) => updateProfile("contactCapture", { ...profile.contactCapture, title: event.target.value })} /><datalist id="contact-title-options"><option value="Join My Phone/Email List" /><option value="Stay Connected" /><option value="Join My VIP List" /><option value="Get Updates" /><option value="Join My Client List" /><option value="Connect With Me" /><option value="Get New Music Updates" /></datalist></label>
+                  <label className="editor-field wide"><span>Short description<small>{profile.contactCapture.description.length}/180</small></span><textarea value={profile.contactCapture.description} maxLength={180} onChange={(event) => updateProfile("contactCapture", { ...profile.contactCapture, description: event.target.value })} /></label>
+                </div>
+                <fieldset className="contact-field-options"><legend>Optional fields to show</legend>{[
+                  ["showLastName", "Last name"], ["showHowWeMet", "How we met"], ["showMessage", "Message"], ["showEmailConsent", "Email marketing consent"], ["showSmsConsent", "SMS marketing consent"],
+                ].map(([key, label]) => <label key={key}><input type="checkbox" checked={Boolean(profile.contactCapture[key as keyof typeof profile.contactCapture])} onChange={(event) => updateProfile("contactCapture", { ...profile.contactCapture, [key]: event.target.checked })} />{label}</label>)}</fieldset>
+                <label className="contact-digest-setting"><span>Email me my new connections</span><select value={profile.contactCapture.digestFrequency} disabled={!profile.contactCapture.emailDigestAvailable} onChange={(event) => updateProfile("contactCapture", { ...profile.contactCapture, digestFrequency: event.target.value === "daily" || event.target.value === "weekly" ? event.target.value : "off" })}><option value="off">Off</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select><small>{profile.contactCapture.emailDigestAvailable ? "Digests contain totals and a secure dashboard link—never the full contact list." : "Email digests are unavailable until TapLex transactional email is configured."}</small></label>
+                <div className="contact-capture-actions"><Link href="/my-connections">View My Connections →</Link><small>Consent language is fixed and cannot be edited. No marketing messages are sent automatically.</small></div>
+              </section>
             </div>
+          ) : tab === "store" ? (
+            profile.isPro ? <ProductManagement /> : <section className="editor-panel store-pro-gate" id="store"><span>✦</span><small>PRO FEATURE</small><h2>Open your TapLex Store</h2><p>Upgrade to Pro to add physical or digital products, accept secure payments, and sell directly from your public profile.</p><button type="button" onClick={() => { setTab("content"); window.setTimeout(() => document.querySelector(".founder-pro-card")?.scrollIntoView({ behavior: "smooth", block: "center" }), 0); }}>View Pro options</button></section>
           ) : tab === "design" ? (
             <section className="editor-panel design-panel">
               <div className="editor-panel-heading"><div><h2>Profile skins</h2><p>Change the mood without changing your links.</p></div><span>{profileSkins.length} styles</span></div>
               <div className="design-skin-grid">{profileSkins.map((skin) => <button key={skin.id} type="button" className={profile.skin === skin.id ? "selected" : ""} onClick={() => updateProfile("skin", skin.id)}><span className={`design-skin-swatch public-skin-${skin.id}`}><i /><i /><i /></span><b>{skin.name}</b><small>{skin.mood}</small><em>{profile.skin === skin.id ? "✓" : ""}</em></button>)}</div>
               <div className="social-icon-style-picker"><div><h3>Social icon appearance</h3><p>Use familiar platform colors for faster recognition, or match every icon to your selected skin.</p></div><div><button type="button" className={profile.socialIconStyle === "brand" ? "selected" : ""} onClick={() => updateProfile("socialIconStyle", "brand")}><span className="icon-style-preview social-icons-brand"><i data-platform="instagram"><SocialGlyph platform="instagram" /></i><i data-platform="spotify"><SocialGlyph platform="spotify" /></i><i data-platform="youtube"><SocialGlyph platform="youtube" /></i></span><b>Official colors</b><small>Best for recognition</small></button><button type="button" className={profile.socialIconStyle === "skin" ? "selected" : ""} onClick={() => updateProfile("socialIconStyle", "skin")}><span className="icon-style-preview icon-style-skin"><i><SocialGlyph platform="instagram" /></i><i><SocialGlyph platform="spotify" /></i><i><SocialGlyph platform="youtube" /></i></span><b>Match my skin</b><small>One-color luxury look</small></button></div></div>
             </section>
-          ) : <ProfileSettings handle={profile.handle} onManageTags={() => { setTab("content"); window.setTimeout(() => document.getElementById("my-nfc")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0); }} />}
+          ) : <ProfileSettings handle={profile.handle} />}
           {message ? <div className={`editor-message ${saveState}`} role="status">{message}</div> : null}
-          {profile.published ? <div className="published-controls"><p>Your public page is live at <a href={`/p/${profile.handle}`} onClick={(event) => { if (saveState !== "saved") { event.preventDefault(); void persist(true, true); } }}>taplex.co/p/{profile.handle}</a></p><div><ShareButton className="published-share-button" url={`/p/${profile.handle}`} title={`${profile.displayName} on TapLex`} text={profile.headline || `Connect with ${profile.displayName} on TapLex.`} label="Share page" /><button className="unpublish-button" type="button" onClick={() => void persist(false)}>Unpublish page</button></div></div> : null}
+          {profile.published ? <div className="published-controls"><p>Your public page is live at <a href={`/p/${profile.handle}`} onClick={(event) => { if (saveState !== "saved") { event.preventDefault(); void persist(true, true); } }}>taplex.co/p/{profile.handle}</a></p><div><ShareButton className="published-share-button" url={`/p/${profile.handle}?source=social`} title={`${profile.displayName} on TapLex`} text={profile.headline || `Connect with ${profile.displayName} on TapLex.`} label="Share page" /><button className="unpublish-button" type="button" onClick={() => void persist(false)}>Unpublish page</button></div></div> : null}
         </div>
       </section>
 
@@ -752,12 +822,49 @@ function EditorField({ label, value, onChange, maxLength, multiline = false, pre
   return <label className={multiline ? "editor-field wide" : "editor-field"}><span>{label}<small>{value.length}/{maxLength}</small></span><div className={prefix ? "editor-input-with-prefix" : undefined}>{prefix ? <i>{prefix}</i> : null}{multiline ? <textarea value={value} maxLength={maxLength} placeholder={placeholder} autoComplete={autoComplete} onChange={(event) => onChange(event.target.value)} /> : <input type={type} value={value} maxLength={maxLength} placeholder={placeholder} autoComplete={autoComplete} onChange={(event) => onChange(event.target.value)} />}</div></label>;
 }
 
-function SocialEditorItem({ link, onToggle, onRemove }: { link: TapLexLink; onToggle: () => void; onRemove: () => void }) {
-  return <div className="social-editor-item"><span className="social-icons-brand" data-platform={link.platform}><SocialGlyph platform={link.platform} /></span><div><b>{link.title}</b><small>{socialDisplayValue(link)}</small></div><button type="button" className={`link-toggle ${link.active ? "on" : ""}`} aria-label={`${link.active ? "Hide" : "Show"} ${link.title}`} onClick={onToggle}><i /></button><button type="button" className="remove-link" onClick={onRemove} aria-label={`Remove ${link.title}`}>×</button></div>;
+function SocialEditorItem({ link, onToggle, onRemove, onChange }: EditableItemProps) {
+  return <EditableProfileItem link={link} onChange={onChange} onToggle={onToggle} onRemove={onRemove} mark={<SocialGlyph platform={link.platform} />} detail={socialDisplayValue(link)} />;
 }
 
-function ModuleEditorItem({ link, mark, detail, onToggle, onRemove }: { link: TapLexLink; mark: string; detail: string; onToggle: () => void; onRemove: () => void }) {
-  return <div className="module-editor-item"><span className="module-editor-mark">{mark}</span><div><b>{link.title}</b><small>{detail}</small>{link.description && link.kind === "booking" ? <p>{link.description}</p> : null}</div><button type="button" className={`link-toggle ${link.active ? "on" : ""}`} aria-label={`${link.active ? "Hide" : "Show"} ${link.title}`} onClick={onToggle}><i /></button><button type="button" className="remove-link" onClick={onRemove} aria-label={`Remove ${link.title}`}>×</button></div>;
+type EditableItemProps = { link: TapLexLink; onToggle: () => void; onRemove: () => void; onChange: (patch: Partial<TapLexLink>) => void };
+
+function ModuleEditorItem({ link, mark, detail, onToggle, onRemove, onChange }: EditableItemProps & { mark: string; detail: string }) {
+  return <EditableProfileItem {...{ link, mark, detail, onToggle, onRemove, onChange }} />;
+}
+
+function EditableProfileItem({ link, mark, detail, onToggle, onRemove, onChange }: EditableItemProps & { mark: React.ReactNode; detail: string }) {
+  const [draft, setDraft] = useState<TapLexLink | null>(null);
+  const [error, setError] = useState("");
+  const platforms = link.kind === "social" ? socialPlatforms : link.kind === "video" ? videoPlatforms : link.kind === "support" ? supportPlatforms : bookingProviders;
+  function apply(event: FormEvent) {
+    event.preventDefault();
+    if (!draft) return;
+    try {
+      let next = { ...draft, title: draft.title.trim(), url: draft.url.trim() };
+      if (!next.title) throw new Error("Add a title.");
+      if (link.kind === "social") next.url = resolveSocialProfileUrl(next.platform, next.url);
+      if (link.kind === "support") {
+        const destination = resolveSupportDestination(next.platform, next.description);
+        next = { ...next, url: destination.url, description: destination.recipient };
+      }
+      if (link.kind === "booking" && next.platform === "taplex") next.url = "https://taplex.co/booking";
+      if (!/^https?:\/\//i.test(next.url)) throw new Error("Add a full http or https link.");
+      onChange(next);
+      setDraft(null);
+      setError("");
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Check your details."); }
+  }
+  return <div className="editable-profile-item">
+    <div className="module-editor-item"><span className="module-editor-mark">{mark}</span><div><b>{link.title}</b><small>{detail}</small>{link.description && link.kind === "booking" ? <p>{link.description}</p> : null}</div><button type="button" className="item-edit-button" aria-label={`Edit ${link.title}`} onClick={() => { setDraft({ ...link }); setError(""); }}>Edit</button><button type="button" className={`link-toggle ${link.active ? "on" : ""}`} aria-label={`${link.active ? "Hide" : "Show"} ${link.title}`} onClick={onToggle}><i /></button><button type="button" className="remove-link" onClick={onRemove} aria-label={`Remove ${link.title}`}>×</button></div>
+    {draft ? <form className="module-add-form existing-item-form" onSubmit={apply}>
+      <label>Platform<select value={draft.platform} onChange={(event) => setDraft({ ...draft, platform: event.target.value })}>{platforms.map((platform) => <option key={platform.id} value={platform.id}>{platform.name}</option>)}</select></label>
+      <label>{link.kind === "booking" ? "Service name" : "Title"}<input required maxLength={70} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
+      {link.kind === "support" ? <label>Payment username, recipient, or payment link<input required value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label> : link.kind === "booking" && draft.platform === "taplex" ? null : <label>{link.kind === "social" ? "Username or profile URL" : "Destination URL"}<input required type={link.kind === "social" ? "text" : "url"} value={draft.url} onChange={(event) => setDraft({ ...draft, url: event.target.value })} /></label>}
+      {link.kind === "booking" ? <><label>Description<textarea maxLength={180} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label><label>Price label<input maxLength={32} value={draft.priceLabel} onChange={(event) => setDraft({ ...draft, priceLabel: event.target.value })} /></label><label>Duration in minutes<input type="number" min={1} max={1440} value={draft.durationMinutes ?? ""} onChange={(event) => setDraft({ ...draft, durationMinutes: event.target.value ? Number(event.target.value) : null })} /></label></> : null}
+      {error ? <p role="alert">{error}</p> : null}
+      <div><button type="submit">Apply changes</button><button type="button" className="quiet" onClick={() => { setDraft(null); setError(""); }}>Cancel</button></div><small>Apply your changes, then save your profile to publish them.</small>
+    </form> : null}
+  </div>;
 }
 
 function LinkEditorItem({ link, first, last, dragging, onDragStart, onDrop, onChange, onRemove, onMove }: { link: TapLexLink; first: boolean; last: boolean; dragging: boolean; onDragStart: () => void; onDrop: () => void; onChange: (patch: Partial<TapLexLink>) => void; onRemove: () => void; onMove: (direction: -1 | 1) => void }) {
@@ -773,7 +880,7 @@ function LinkEditorItem({ link, first, last, dragging, onDragStart, onDrop, onCh
 function ProfilePhonePreview({ profile }: { profile: TapLexProfile }) {
   const socials = profile.links.filter((link) => link.kind === "social" && link.active);
   const links = profile.links.filter((link) => link.kind === "link" && link.active);
-  const video = profile.links.find((link) => link.kind === "video" && link.active);
+  const videos = profile.links.filter((link) => link.kind === "video" && link.active);
   const support = profile.links.find((link) => link.kind === "support" && link.active);
   const booking = profile.links.find((link) => link.kind === "booking" && link.active);
   const location = profileLocationLabel(profile);
@@ -783,7 +890,7 @@ function ProfilePhonePreview({ profile }: { profile: TapLexProfile }) {
     <Avatar profile={profile} />
     <h2>{profile.displayName || "Your Name"}</h2><p>@{profile.handle || "yourname"}</p>{location ? <p className="builder-phone-location">⌖ {location}</p> : null}<h3>{profile.headline || "Your headline"}</h3>{profile.bio ? <p className="builder-phone-bio">{profile.bio}</p> : null}
     <div className={`builder-phone-socials social-icons-${profile.socialIconStyle}`}>{socials.slice(0, 6).map((link) => <span key={link.id} data-platform={link.platform}><SocialGlyph platform={link.platform} /></span>)}</div>
-    <div className="builder-phone-links">{video ? <span><i>▶</i>{video.title}<b>›</b></span> : null}{links.slice(0, 4).map((link) => <span key={link.id}><i>{socialMark(link.platform)}</i>{link.title}<b>›</b></span>)}{booking ? <span><i>□</i>{booking.title}<b>{booking.priceLabel || "Book"}</b></span> : null}{support ? <span><i>$</i>Support me<b>QR</b></span> : null}{profile.contactEmail || profile.contactPhone ? <span><i>VC</i>Save my contact<b>›</b></span> : null}</div>
+    <div className="builder-phone-links">{videos.map((video) => <span key={video.id}><i>▶</i>{video.title}<b>›</b></span>)}{links.slice(0, 4).map((link) => <span key={link.id}><i>{socialMark(link.platform)}</i>{link.title}<b>›</b></span>)}{profile.contactCapture.enabled ? <span><i>＋</i>{profile.contactCapture.title}<b>›</b></span> : null}{booking ? <span><i>□</i>{booking.title}<b>{booking.priceLabel || "Book"}</b></span> : null}{support ? <span><i>$</i>Support me<b>QR</b></span> : null}{profile.contactEmail || profile.contactPhone ? <span><i>VC</i>Save my contact<b>›</b></span> : null}</div>
     <small>Powered by TapLex</small>
   </div>;
 }

@@ -1,0 +1,2 @@
+import{authorizeProfileApi}from"@/lib/profile-auth";import{listOwnerAssets,saveOwnerAsset}from"@/lib/assets";
+export async function GET(r:Request){const a=await authorizeProfileApi(r);if(!a.ok)return a.response;return Response.json({assets:await listOwnerAssets(a.user.email)})}export async function POST(r:Request){const a=await authorizeProfileApi(r);if(!a.ok)return a.response;try{return Response.json({asset:await saveOwnerAsset(a.user.email,await r.json())})}catch(e){return Response.json({error:e instanceof Error?e.message:"Asset could not be saved."},{status:400})}}

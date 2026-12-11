@@ -1,0 +1,1 @@
+import{requireTapLexUser}from"@/app/user-auth";import PaymentsManager from"@/components/customer/payments-manager";export const dynamic="force-dynamic";export default async function Page(){await requireTapLexUser("/dashboard/payments");return <PaymentsManager/>}

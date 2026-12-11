@@ -10,10 +10,13 @@ export async function POST(request: Request) {
     const selectedSkin = profileSkinFromValue(body.skin);
     if (promoCode) await assertFounderCodeAvailable(promoCode);
     const token = await registerEmailUser(body.name, body.email, body.password);
+    const email = String(body.email ?? "").trim().toLowerCase();
+    const displayName = String(body.name ?? "").trim();
+    // Finish the account and profile together before reporting signup success.
+    // This prevents a user who navigates back immediately from becoming an
+    // account without a profile in the customer dashboard.
+    await getOrCreateProfile({ email, displayName, fullName: displayName, authSource: "email" }, selectedSkin ?? undefined);
     if (promoCode) {
-      const email = String(body.email ?? "").trim().toLowerCase();
-      const displayName = String(body.name ?? "").trim();
-      await getOrCreateProfile({ email, displayName, fullName: displayName, authSource: "email" }, selectedSkin ?? undefined);
       await redeemFounderCode(email, promoCode);
     }
     return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(token, new URL(request.url).protocol === "https:"), "Cache-Control": "no-store" } });

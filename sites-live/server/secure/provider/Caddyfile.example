@@ -1,0 +1,7 @@
+# Replace the hostname with your real DNS A record. Access logging is deliberately off.
+secure-provider.taplex.co {
+    request_body {
+        max_size 16KB
+    }
+    reverse_proxy 127.0.0.1:8788
+}

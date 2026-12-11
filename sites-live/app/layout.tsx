@@ -1,17 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import PwaRuntime from "@/components/pwa/pwa-runtime";
 import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+import "./platform.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://taplex.co"),
@@ -25,9 +15,6 @@ export const metadata: Metadata = {
     capable: true,
     title: "TapLex",
     statusBarStyle: "black-translucent",
-  },
-  other: {
-    "codex-preview": "development",
   },
   icons: {
     icon: [
@@ -56,15 +43,14 @@ export default function RootLayout({
     <html lang="en">
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <script dangerouslySetInnerHTML={{ __html: `(function(){var m=document.querySelector('meta[name="viewport"]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.prepend(m)}m.content='width=device-width,initial-scale=1,maximum-scale=5,viewport-fit=cover';})();` }} />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" sizes="180x180" href="/pwa/icon-180x180.png" />
         <link rel="apple-touch-startup-image" href="/pwa/apple-splash-1170x2532.png" />
       </head>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
+      <body className="antialiased">
         <div className="pwa-launch-splash" aria-hidden="true">
           <img src="/pwa/icon-512x512.png" alt="" />
           <b>TAPLEX</b>

@@ -99,6 +99,40 @@ export type TapLexLink = {
 };
 
 export type TapLexGalleryItem = { id: string; imageKey: string; caption: string; altText: string; sortOrder: number };
+export type TapLexStoreProduct = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  category: string;
+  priceCents: number;
+  currency: string;
+  inventory: number;
+  trackInventory: boolean;
+  imageAlt: string;
+  imageUrl: string | null;
+  imageUrls: string[];
+  productType: "physical" | "digital";
+  variants: string[];
+  requiresShipping: boolean;
+  pickupAvailable: boolean;
+  taxable: boolean;
+  nfcReserveRequired: boolean;
+};
+
+export type ProfileContactSettings = {
+  enabled: boolean;
+  title: string;
+  description: string;
+  showLastName: boolean;
+  showHowWeMet: boolean;
+  showMessage: boolean;
+  showEmailConsent: boolean;
+  showSmsConsent: boolean;
+  digestFrequency: "off" | "daily" | "weekly";
+  emailDigestAvailable: boolean;
+  consentLanguageVersion: string;
+};
 
 export type TapLexProfile = {
   id: string;
@@ -126,11 +160,14 @@ export type TapLexProfile = {
   isPro: boolean;
   links: TapLexLink[];
   gallery: TapLexGalleryItem[];
+  storeProducts: TapLexStoreProduct[];
+  contactCapture: ProfileContactSettings;
 };
 
 export type TapLexBookingStatus = "pending" | "confirmed" | "declined" | "completed";
 
 export type TapLexBooking = {
+  emailNotification?: "sent" | "pending" | "unavailable";
   id: string;
   serviceTitle: string;
   requestedDate: string;
@@ -281,7 +318,7 @@ export function videoEmbedUrl(platform: string, rawUrl: string) {
   if (platform === "youtube") {
     const host = url.hostname.toLowerCase().replace(/^www\./, "");
     let id = host === "youtu.be" ? url.pathname.split("/").filter(Boolean)[0] : url.searchParams.get("v");
-    if (!id && (host === "youtube.com" || host.endsWith(".youtube.com"))) {
+    if (!id && (host === "youtube.com" || host.endsWith(".youtube.com") || host === "youtube-nocookie.com")) {
       const parts = url.pathname.split("/").filter(Boolean);
       if (["embed", "shorts", "live"].includes(parts[0] ?? "")) id = parts[1];
     }

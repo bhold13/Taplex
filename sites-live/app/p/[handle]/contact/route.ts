@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_request: Request, context: { params: Promise<{ handle: string }> }) {
   const { handle } = await context.params;
   const profile = await getPublicProfile(handle);
-  if (!profile || (!profile.contactEmail && !profile.contactPhone)) return new Response("Contact card not found.", { status: 404 });
+  if (!profile) return new Response("Contact card not found.", { status: 404 });
 
   const lines = [
     "BEGIN:VCARD",

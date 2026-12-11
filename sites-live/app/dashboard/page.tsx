@@ -1,18 +1,10 @@
 import { requireTapLexUser } from "@/app/user-auth";
-import ProfileEditor from "@/components/customer/profile-editor";
-import { getOwnerBookings } from "@/lib/bookings";
-import { profileSkinFromValue } from "@/lib/profile-model";
-import { getOrCreateProfile } from "@/lib/profiles";
+import BusinessHub from "@/components/customer/business-hub";
+import { getBusinessDashboard } from "@/lib/business-dashboard";
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ skin?: string }> }) {
-  const selectedSkin = profileSkinFromValue((await searchParams).skin);
-  const returnTo = selectedSkin ? `/dashboard?skin=${encodeURIComponent(selectedSkin)}` : "/dashboard";
-  const user = await requireTapLexUser(returnTo);
-  const [profile, bookings] = await Promise.all([
-    getOrCreateProfile(user, selectedSkin ?? undefined),
-    getOwnerBookings(user.email),
-  ]);
-  return <ProfileEditor initialProfile={profile} initialBookings={bookings} accountName={user.fullName ?? user.displayName} authSource={user.authSource} selectedSkin={selectedSkin} />;
+export default async function DashboardPage() {
+  const user = await requireTapLexUser("/dashboard");
+  return <BusinessHub name={user.fullName ?? user.displayName} stats={await getBusinessDashboard(user.email)} />;
 }

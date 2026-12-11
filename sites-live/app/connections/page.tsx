@@ -12,7 +12,7 @@ export default async function ConnectionsPage() {
   return <main className="connections-shell">
     <header className="connections-header">
       <Link className="connections-brand" href="/"><span><img src="/taplex-logo.webp" alt="" /></span><b>TapLex</b></Link>
-      <nav>{profile.published ? <Link href={`/p/${profile.handle}`}>My Profile</Link> : null}<Link href="/dashboard">Edit Profile</Link><Link className="selected" href="/connections">People I Met</Link></nav>
+      <nav>{profile.published ? <Link href={`/p/${profile.handle}`}>My Profile</Link> : null}<Link href="/dashboard">Edit Profile</Link><Link className="selected" href="/connections">People I Met</Link><Link href="/my-connections">My Connections</Link></nav>
       <Link className="connections-back" href="/dashboard">Back to Edit Profile</Link>
     </header>
     <section className="connections-content">

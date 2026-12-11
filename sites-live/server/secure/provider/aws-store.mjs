@@ -1,0 +1,5 @@
+import {SecretsManagerClient,GetSecretValueCommand,CreateSecretCommand} from '@aws-sdk/client-secrets-manager';
+const client=new SecretsManagerClient({region:process.env.AWS_REGION,maxAttempts:2});
+export function secretName(reference,version){if(!/^kms:[A-Za-z0-9_-]{1,80}$/.test(reference)||!Number.isInteger(version)||version<1||version>255)throw Error('INVALID_KEY_REFERENCE');const prefix=process.env.TAPLEX_SECRET_PREFIX||'taplex-secure/tags';if(!/^[A-Za-z0-9/_-]{1,150}$/.test(prefix))throw Error('INVALID_PREFIX');return `${prefix}/${reference.slice(4)}/v${version}`;}
+export const awsStore={async load(reference,version){try{const r=await client.send(new GetSecretValueCommand({SecretId:secretName(reference,version)}));if(!r.SecretString)throw Error();return JSON.parse(r.SecretString);}catch{throw Error('KEY_STORE_UNAVAILABLE');}}};
+export async function createBundle(reference,version,bundle){await client.send(new CreateSecretCommand({Name:secretName(reference,version),SecretString:JSON.stringify(bundle),...(process.env.TAPLEX_KMS_KEY_ID?{KmsKeyId:process.env.TAPLEX_KMS_KEY_ID}:{}),Tags:[{Key:'application',Value:'taplex-secure'}]}));}

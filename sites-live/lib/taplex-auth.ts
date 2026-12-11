@@ -24,11 +24,22 @@ export async function registerEmailUser(rawName: unknown, rawEmail: unknown, raw
   validateCredentials(displayName, email, password);
   await enforceRateLimit(`signup:${email}`, 5);
 
-  const existing = await requireDatabase().prepare("SELECT id FROM taplex_users WHERE email = ? LIMIT 1").bind(email).first<{ id: string }>();
-  if (existing) throw new Error("An account with that email already exists. Log in instead.");
   const salt = randomToken(16);
   const passwordHash = await passwordDigest(password, salt);
-  await requireDatabase().prepare(`INSERT INTO taplex_users (id,email,display_name,password_hash,password_salt)
+  const db = requireDatabase();
+  const existing = await db.prepare(`SELECT id,password_hash,google_sub,apple_sub FROM taplex_users
+    WHERE email = ? LIMIT 1`).bind(email).first<{ id: string; password_hash: string | null; google_sub: string | null; apple_sub: string | null }>();
+  if (existing?.password_hash) throw new Error("An account with that email already exists. Log in instead.");
+  if (existing?.google_sub || existing?.apple_sub) throw new Error("That email is connected to Google or Apple. Use that sign-in option to continue.");
+  if (existing) {
+    // A completed magic-link activation can create a passwordless account.
+    // Let that customer finish setup with a password without losing their tag,
+    // profile, or activation progress.
+    await db.prepare(`UPDATE taplex_users SET display_name = ?,password_hash = ?,password_salt = ?,updated_at = ? WHERE id = ?`)
+      .bind(displayName, passwordHash, salt, new Date().toISOString(), existing.id).run();
+    return createSession(email);
+  }
+  await db.prepare(`INSERT INTO taplex_users (id,email,display_name,password_hash,password_salt)
     VALUES (?,?,?,?,?)`).bind(crypto.randomUUID(), email, displayName, passwordHash, salt).run();
   return createSession(email);
 }
@@ -180,7 +191,8 @@ export async function createSessionForEmail(rawEmail: unknown) {
 
 export async function getSessionUser(token: string | null): Promise<TapLexUser | null> {
   if (!token) return null;
-  await ensureDatabaseSchema();
+  // Session reads are used on public profile visits. Do not make a visitor wait
+  // for global schema setup and catalog repair merely to identify the viewer.
   const tokenHash = await sha256(token);
   const row = await requireDatabase().prepare(`SELECT u.email,u.display_name,u.google_sub,u.apple_sub
     FROM taplex_sessions s JOIN taplex_users u ON u.id = s.user_id

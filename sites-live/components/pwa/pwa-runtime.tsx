@@ -26,13 +26,30 @@ export default function PwaRuntime() {
   const installButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    // A previous dialog lifecycle must never leave the app's document locked.
+    // This also repairs stale state after client navigation or a restored PWA page.
+    document.body.classList.remove("pwa-modal-open");
+    document.body.style.removeProperty("overflow");
+    document.documentElement.style.removeProperty("overflow");
+
     const standalone = isStandalone();
     document.body.classList.toggle("pwa-standalone", standalone);
     const splashTimer = window.setTimeout(() => document.body.classList.add("pwa-ready"), standalone ? 950 : 0);
     let updateServiceWorker: (() => void) | null = null;
     const handleOnline = () => updateServiceWorker?.();
     const handleVisibility = () => {
-      if (document.visibilityState === "visible") updateServiceWorker?.();
+      if (document.visibilityState === "visible") {
+        // Repair stale scroll locks left by a restored browser/PWA snapshot.
+        if (!open) document.body.classList.remove("pwa-modal-open");
+        document.body.style.removeProperty("overflow");
+        document.documentElement.style.removeProperty("overflow");
+        updateServiceWorker?.();
+      }
+    };
+    const handlePageShow = () => {
+      if (!open) document.body.classList.remove("pwa-modal-open");
+      document.body.style.removeProperty("overflow");
+      document.documentElement.style.removeProperty("overflow");
     };
 
     if ("serviceWorker" in navigator) {
@@ -64,12 +81,17 @@ export default function PwaRuntime() {
     window.addEventListener("beforeinstallprompt", handlePrompt);
     window.addEventListener("appinstalled", handleInstalled);
     window.addEventListener("taplex:open-install", handleManualInstall);
+    window.addEventListener("pageshow", handlePageShow);
 
     return () => {
+      document.body.classList.remove("pwa-modal-open");
+      document.body.style.removeProperty("overflow");
+      document.documentElement.style.removeProperty("overflow");
       window.clearTimeout(splashTimer);
       window.removeEventListener("beforeinstallprompt", handlePrompt);
       window.removeEventListener("appinstalled", handleInstalled);
       window.removeEventListener("taplex:open-install", handleManualInstall);
+      window.removeEventListener("pageshow", handlePageShow);
       window.removeEventListener("online", handleOnline);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
@@ -77,13 +99,22 @@ export default function PwaRuntime() {
 
   useEffect(() => {
     document.body.classList.toggle("pwa-modal-open", open);
-    if (!open) return;
+    if (!open) {
+      document.body.style.removeProperty("overflow");
+      document.documentElement.style.removeProperty("overflow");
+      return;
+    }
     installButtonRef.current?.focus();
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !installing) dismiss();
     };
     window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+      document.body.classList.remove("pwa-modal-open");
+      document.body.style.removeProperty("overflow");
+      document.documentElement.style.removeProperty("overflow");
+    };
   }, [open, installing]);
 
   function dismiss() {

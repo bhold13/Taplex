@@ -1,0 +1,28 @@
+[Unit]
+Description=TapLex protected NFC provider
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=taplex-provider
+Group=taplex-provider
+WorkingDirectory=/opt/taplex
+ExecStart=/usr/bin/node /opt/taplex/server/secure/provider-service.mjs
+EnvironmentFile=/etc/taplex-provider/config
+Environment=TAPLEX_SECURE_PROVIDER_TOKEN_FILE=/run/credentials/taplex-provider.service/site-token
+Environment=TAPLEX_PROVISIONER_TOKEN_FILE=/run/credentials/taplex-provider.service/provisioner-token
+LoadCredential=site-token:/etc/taplex-provider/site-token
+LoadCredential=provisioner-token:/etc/taplex-provider/provisioner-token
+StateDirectory=taplex-provider
+StateDirectoryMode=0700
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

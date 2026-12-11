@@ -36,6 +36,7 @@ export async function POST(request: Request) {
     const id = crypto.randomUUID();
     const [created] = await getDb().insert(products).values({
       id,
+      storeScope: "taplex",
       slug: productSlug(input.name, id),
       ...input,
       imageKey,

@@ -6,13 +6,14 @@ import type { TapLexUser } from "@/lib/taplex-auth";
 import type { PublicNfcTag } from "@/lib/nfc";
 import { readApiResponse } from "@/lib/client-response";
 
-export default function TagActivation({ tag, slug, user, preview, googleConfigured, appleConfigured, profiles = [] }: {
+export default function TagActivation({ tag, slug, user, preview, googleConfigured, appleConfigured, profiles = [], sdm }: {
   tag: PublicNfcTag;
   slug: string;
   user: TapLexUser | null;
   preview: boolean;
   googleConfigured: boolean;
   appleConfigured: boolean;
+  sdm?: {e:string;c:string};
   profiles?: Array<{ id: string; handle: string; displayName: string }>;
 }) {
   const [email, setEmail] = useState("");
@@ -20,7 +21,7 @@ export default function TagActivation({ tag, slug, user, preview, googleConfigur
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [profileId, setProfileId] = useState(profiles[0]?.id ?? "");
-  const returnTo = `/t/${slug}`;
+  const returnTo = `/t/${slug}${sdm ? `?${new URLSearchParams(sdm)}` : ""}`;
 
   async function sendMagicLink(event: FormEvent) {
     event.preventDefault();
@@ -29,7 +30,7 @@ export default function TagActivation({ tag, slug, user, preview, googleConfigur
       const response = await fetch("/api/auth/magic/request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, returnTo }) });
       const data = await readApiResponse<{ message?: string }>(response);
       if (!response.ok) throw new Error(data.error || "The email could not be sent.");
-      setMessage(data.message || "Check your email to continue.");
+      setMessage(data.message || "Check your inbox and spam folder to continue.");
     } catch (caught) { setError(caught instanceof Error ? caught.message : "The email could not be sent."); }
     finally { setBusy(false); }
   }
@@ -37,7 +38,7 @@ export default function TagActivation({ tag, slug, user, preview, googleConfigur
   async function claim() {
     setBusy(true); setError(""); setMessage("");
     try {
-      const response = await fetch("/api/tags/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, profileId: profileId || undefined }) });
+      const response = await fetch("/api/tags/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, sdm, profileId: profileId || undefined }) });
       const data = await readApiResponse<{ setupUrl?: string }>(response);
       if (!response.ok || !data.setupUrl) throw new Error(data.error || "This product could not be claimed.");
       window.location.assign(data.setupUrl);
@@ -61,10 +62,11 @@ export default function TagActivation({ tag, slug, user, preview, googleConfigur
         {appleConfigured ? <a className="claim-oauth apple" href={`/api/auth/apple/start?return_to=${encodeURIComponent(returnTo)}`}><span aria-hidden="true">●</span>Continue with Apple</a> : null}
         <div className="claim-divider"><span />or get a secure email link<span /></div>
         <form onSubmit={sendMagicLink}><label><span>Email address</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} autoComplete="email" placeholder="you@example.com" disabled={preview || busy} /></label><button type="submit" disabled={preview || busy}>{busy ? "Sending…" : "Email me a sign-in link"}<span>→</span></button></form>
-        <p className="claim-auth-note">No password or serial number needed. Your sign-in link expires in 15 minutes.</p>
+        <p className="claim-auth-note">Your sign-in link expires in 15 minutes. After signing in, connect this physical product to your profile.</p>
+        <Link className="claim-password-fallback" href={`/signup?return_to=${encodeURIComponent(returnTo)}`}><b>Continue with email and password</b><span>No link required. Your activation progress will be preserved.</span></Link>
       </div> : null}
 
-      {!unavailable && user ? <div className="claim-ready"><span className="claim-ready-check">✓</span><div><small>Signed in securely as</small><b>{user.email}</b></div>{profiles.length ? <label className="claim-profile-picker"><span>Connect this product to</span><select value={profileId} onChange={(event) => setProfileId(event.target.value)}>{profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.displayName} · @{profile.handle}</option>)}</select><small>You can change the connected profile later in My NFC.</small></label> : null}<button type="button" onClick={() => void claim()} disabled={preview || busy}>{busy ? "Claiming securely…" : "Claim & set up my TapLex"}<span>→</span></button><form method="post" action="/api/auth/logout"><button className="claim-switch" type="submit">Use a different account</button></form></div> : null}
+      {!unavailable && user ? <div className="claim-ready"><span className="claim-ready-check">✓</span><div><small>Signed in securely as</small><b>{user.email}</b></div>{profiles.length ? <label className="claim-profile-picker"><span>Choose your profile</span><select value={profileId} onChange={(event) => setProfileId(event.target.value)}>{profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.displayName} · @{profile.handle}</option>)}</select><small>You will finish editing this profile next.</small></label> : null}<button type="button" onClick={() => void claim()} disabled={preview || busy}>{busy ? "Setting up your profile…" : "Continue to profile setup"}<span>→</span></button><form method="post" action="/api/auth/logout"><button className="claim-switch" type="submit">Use a different account</button></form></div> : null}
       {message ? <p className="claim-message" role="status">{message}</p> : null}
       {error ? <p className="claim-error" role="alert">{error}</p> : null}
       <footer><span>Permanent secure link</span><span>•</span><span>One verified owner</span><span>•</span><span>Powered by TapLex</span></footer>
@@ -74,14 +76,20 @@ export default function TagActivation({ tag, slug, user, preview, googleConfigur
 
 function statusTitle(status: PublicNfcTag["status"]) {
   if (status === "inventory") return "This TapLex is not released yet.";
+  if (status === "draft") return "This TapLex is still being prepared.";
   if (status === "frozen") return "This TapLex is frozen.";
+  if (status === "disabled") return "This TapLex is disabled.";
+  if (status === "retired") return "This TapLex has been retired.";
   if (status === "transfer_pending") return "A secure transfer is in progress.";
   return "This TapLex is already active.";
 }
 
 function statusDetail(status: PublicNfcTag["status"]) {
   if (status === "inventory") return "The product is genuine, but it must be released by TapLex before activation.";
+  if (status === "draft") return "The product is genuine, but setup is not complete yet.";
   if (status === "frozen") return "This product has been paused for security. Contact TapLex support for help.";
+  if (status === "disabled") return "The owner has disabled this product's public experience.";
+  if (status === "retired") return "This product is no longer active on TapLex.";
   if (status === "transfer_pending") return "Ownership stays protected while the invited recipient authenticates and accepts.";
   return "This permanent tag link is already connected to its owner.";
 }

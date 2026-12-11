@@ -122,7 +122,7 @@ export default function OrderPage() {
                 const quantity = cart[product.id] ?? 0;
                 const isSignatureWristband = product.slug.startsWith("taplex-nfc-wristband-");
                 return (
-                  <article key={product.id} className="store-product-card">
+                  <article key={product.id} id={product.slug} className="store-product-card">
                     <div className="store-product-image">{product.imageUrl ? <img src={product.imageUrl} alt={product.imageAlt || product.name} loading={index === 0 ? "eager" : "lazy"} decoding="async" /> : <div className="store-product-placeholder"><span>T</span><i>)))</i></div>}</div>
                     <div className="store-product-copy">
                       <span>{product.trackInventory ? `${product.inventory} available` : isSignatureWristband ? "Official TapLex color" : "Made to connect"}</span>

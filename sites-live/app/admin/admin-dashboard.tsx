@@ -71,6 +71,7 @@ export default function AdminDashboard({ displayName }: { displayName: string })
   const [form, setForm] = useState(emptyForm);
   const [image, setImage] = useState<File | null>(null);
   const [tab, setTab] = useState<"products" | "orders" | "customers" | "promos" | "nfc">("products");
+  useEffect(()=>{const requested=new URLSearchParams(window.location.search).get("tab");if(requested==="nfc"||requested==="products")setTab(requested)},[]);
   const [customerSearch, setCustomerSearch] = useState("");
 
   const loadDashboard = useCallback(async () => {
@@ -187,7 +188,7 @@ export default function AdminDashboard({ displayName }: { displayName: string })
           <span className="brand-mark"><img src="/taplex-logo.webp" alt="" /></span>
           <span className="brand-name">TapLex</span>
         </Link>
-        <div className="admin-title"><span>Owner portal</span><b>Commerce dashboard</b></div>
+        <div className="admin-title"><span>Owner portal</span><b>TapLex control center</b></div>
         <div className="admin-account"><span>{displayName}</span><a href="/signout-with-chatgpt?return_to=/">Log out</a></div>
       </header>
 
@@ -204,12 +205,27 @@ export default function AdminDashboard({ displayName }: { displayName: string })
         </div>
       </section>
 
+      <section className="admin-owner-tools" aria-label="Owner NFC tools">
+        <article className="admin-event-entry">
+          <div><span>EVENTS & EXPERIENCES</span><h2>Create & manage TapLex projects</h2><p>Create one client project, connect its content, memberships, products and tags, then review everything together.</p></div>
+          <ol><li><b>01</b><span>Create the event</span></li><li><b>02</b><span>Add each NFC tag</span></li><li><b>03</b><span>Save and safely test its link</span></li></ol>
+          <div><Link className="button button-gold" href="/admin/create">Create New <span>→</span></Link><Link className="button" href="/admin/manage">Edit &amp; delete projects</Link><Link className="admin-owner-demo-link" href="/nfc-demo">View presentation demo ↗</Link></div>
+        </article>
+        <article className="admin-event-entry admin-membership-entry">
+          <div><span>MEMBERSHIPS + ACCESS</span><h2>Sell bands. Control access.</h2><p>Create a Bronze, Silver, or Gold package, set the price and perks, then attach a permanent TapLex NFC band when the member purchases.</p></div>
+          <ol><li><b>01</b><span>Create membership</span></li><li><b>02</b><span>Add packages</span></li><li><b>03</b><span>Publish the member link</span></li></ol>
+          <div><Link className="button button-gold" href="/admin/experiences#saved-memberships">Find & manage memberships <span>→</span></Link><span className="admin-owner-demo-link">Gold · Silver · Bronze</span></div>
+        </article>
+      </section>
+
       <nav className="admin-tabs" aria-label="Dashboard sections">
         <button className={tab === "products" ? "active" : ""} onClick={() => setTab("products")}>Products</button>
         <button className={tab === "orders" ? "active" : ""} onClick={() => setTab("orders")}>Orders <span>{orders.length}</span></button>
         <button className={tab === "customers" ? "active" : ""} onClick={() => setTab("customers")}>Members <span>{customers.length}</span></button>
         <button className={tab === "promos" ? "active" : ""} onClick={() => setTab("promos")}>Pro Codes</button>
         <button className={tab === "nfc" ? "active" : ""} onClick={() => setTab("nfc")}>NFC Inventory</button>
+        <Link className="admin-event-tab" href="/admin/experiences">Experiences ↗</Link>
+        <Link className="admin-event-tab" href="/admin/experiences#saved-memberships">Memberships + Access ↗</Link>
         <Link href="/order" target="_blank">View storefront ↗</Link>
       </nav>
 

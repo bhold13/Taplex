@@ -1,63 +1,30 @@
 # TapLex
 
-TapLex is a premium black-and-gold NFC networking platform for creators, professionals, local services, and community builders. The MVP lets users create a profile, showcase talent and services, get discovered, share a public profile, and follow a clear subscription upgrade path.
+Start with **[sites-live/](sites-live/README.md)** for the application that matches the published Sites version at [taplex.co](https://taplex.co).
 
-## Project Structure
+The current local baseline is Sites version **102**, source commit `0691f985ae34e2e6e8636ad6b935e631981b5d8a`, verified December 11, 2026. This repository contains the application source and bundled public assets. Hosted customer data, uploaded media, credentials, and third-party services are separate.
 
-```text
-TapLex/
-  frontend/   Next.js App Router application
-  backend/    Future API foundation; not required for the frontend preview
-  assets/     Brand assets and product files
-  docs/       Setup and architecture notes
-  AGENTS.md   Project instructions
-  README.md   This guide
-```
-
-## Run The Frontend
-
-From PowerShell:
+## Run locally (PowerShell)
 
 ```powershell
-cd "C:\Users\bhold\OneDrive\Documents\TapLex\frontend"
-npm.cmd install
-npm.cmd run dev -- --hostname 127.0.0.1 --port 3000
+cd sites-live
+npm.cmd ci
+npm.cmd run dev:local -- --port 3000
 ```
 
-Open `http://127.0.0.1:3000/`.
+Open http://127.0.0.1:3000. See [local setup and feature parity](docs/LOCAL_SETUP.md) for accounts, local storage, external integrations, and checks.
 
-## Profile Persistence
+## Find your work
 
-The profile builder is at `/profile-builder`. Profiles are published at `/profile/[username]`.
+| Location | Purpose |
+| --- | --- |
+| [sites-live/](sites-live/README.md) | Current Sites app: TypeScript, Vinext, D1, R2 |
+| [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md) | Local startup, configuration, checks, limitations |
+| [docs/SITES_SYNC.md](docs/SITES_SYNC.md) | Verified source version and safe future sync procedure |
+| [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) | Features, routes, source folders, and operational documentation |
+| frontend/ | Preserved older Next.js/Firebase prototype; different from the live Sites app |
+| backend/ | Preserved earlier API foundation |
+| assets/ | Brand and product source assets |
+| work/ | Ignored local scratch/checkouts; includes unfinished NFC work, preserved separately |
 
-- With all Firebase environment values configured, TapLex saves to Firestore using the signed-in Firebase Auth UID.
-- Without Firebase configuration, TapLex saves to a versioned localStorage store in the current browser.
-- Usernames are reserved case-insensitively through `usernames/{usernameLower}`.
-- New profiles start on `free`; booking links are retained only for `pro` and `business` profiles.
-- Profile and cover images upload to owner-scoped Firebase Storage paths with a 5 MB image limit.
-- Public profiles can show an optional phone number and download a `.vcf` contact card.
-
-Firebase setup and security rules are documented in `docs/FIREBASE_PROFILE_SETUP.md`.
-
-## Checks
-
-```powershell
-cd "C:\Users\bhold\OneDrive\Documents\TapLex\frontend"
-npm.cmd test -- --runInBand
-npm.cmd run build
-```
-
-## Main Routes
-
-```text
-/
-/pricing
-/discover
-/register
-/login
-/dashboard
-/profile-builder
-/profile/demo
-/profile/[username]
-/admin-dashboard
-```
+Use the Sites app for current product work. The earlier Firebase setup is retained in [docs/FIREBASE_PROFILE_SETUP.md](docs/FIREBASE_PROFILE_SETUP.md) for the prototype only.

@@ -1,0 +1,1 @@
+{"name":"taplex-protected-provider","private":true,"type":"module","engines":{"node":">=24.0.0"},"dependencies":{"@aws-sdk/client-secrets-manager":"3.1158.0"}}

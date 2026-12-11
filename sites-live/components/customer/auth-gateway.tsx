@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { chatGPTSignInPath } from "@/app/chatgpt-auth";
 import { readApiResponse } from "@/lib/client-response";
 import { profileSkins, type ProfileSkin } from "@/lib/profile-model";
@@ -20,6 +20,8 @@ export default function AuthGateway({ intent = "login", user, error, returnTo = 
   const [formError, setFormError] = useState(error ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [promoCode, setPromoCode] = useState("");
+  const [signupName, setSignupName] = useState("");
+  const [signupEmail, setSignupEmail] = useState("");
   const title = user ? "Your TapLex is ready." : creating ? "Create your TapLex." : "Welcome back";
   const detail = user ? "Continue to your profile builder to edit, preview, and publish your page." : creating ? "Use your email or Google account—no ChatGPT account required." : "Sign in to manage your TapLex.";
   const selectedSkinDetails = profileSkins.find((skin) => skin.id === selectedSkin);
@@ -27,6 +29,21 @@ export default function AuthGateway({ intent = "login", user, error, returnTo = 
   if (creating && promoCode) googleParams.set("promo", promoCode);
   const createPath = selectedSkin ? `/signup?skin=${encodeURIComponent(selectedSkin)}` : "/signup";
   const loginPath = `/login?return_to=${encodeURIComponent(returnTo)}`;
+
+  useEffect(() => {
+    if (!creating) return;
+    try {
+      const saved = JSON.parse(window.localStorage.getItem("taplex-signup-draft") ?? "{}") as { name?: string; email?: string; promoCode?: string };
+      setSignupName(saved.name ?? "");
+      setSignupEmail(saved.email ?? "");
+      setPromoCode(saved.promoCode ?? "");
+    } catch { /* A blocked or malformed browser store must not block signup. */ }
+  }, [creating]);
+
+  useEffect(() => {
+    if (!creating) return;
+    try { window.localStorage.setItem("taplex-signup-draft", JSON.stringify({ name: signupName, email: signupEmail, promoCode })); } catch { /* ignore */ }
+  }, [creating, signupName, signupEmail, promoCode]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,6 +58,7 @@ export default function AuthGateway({ intent = "login", user, error, returnTo = 
       });
       const data = await readApiResponse<Record<string, never>>(response);
       if (!response.ok) throw new Error(data.error ?? "Sign-in could not be completed.");
+      if (creating) window.localStorage.removeItem("taplex-signup-draft");
       window.location.assign(returnTo);
     } catch (caught) {
       setFormError(caught instanceof Error ? caught.message : "Sign-in could not be completed.");
@@ -66,8 +84,8 @@ export default function AuthGateway({ intent = "login", user, error, returnTo = 
           <a className="auth-google-button" href={`/api/auth/google/start?${googleParams.toString()}`}><GoogleMark />Continue with Google</a>
           <div className="auth-divider"><span />or use email<span /></div>
           <form className="auth-email-form" onSubmit={submit}>
-            {creating ? <label><span>Your name</span><input name="name" autoComplete="name" required minLength={2} maxLength={80} placeholder="Your name" /></label> : null}
-            <label><span>Email</span><input name="email" type="email" inputMode="email" autoComplete="email" required maxLength={254} placeholder="you@example.com" /></label>
+            {creating ? <label><span>Your name</span><input name="name" autoComplete="name" required minLength={2} maxLength={80} placeholder="Your name" value={signupName} onChange={(event) => setSignupName(event.target.value)} /></label> : null}
+            <label><span>Email</span><input name="email" type="email" inputMode="email" autoComplete="email" required maxLength={254} placeholder="you@example.com" value={creating ? signupEmail : undefined} onChange={creating ? (event) => setSignupEmail(event.target.value) : undefined} /></label>
             <label><span className="auth-password-label">Password{!creating ? <Link href="/forgot-password">Forgot password?</Link> : null}</span><input name="password" type="password" autoComplete={creating ? "new-password" : "current-password"} required minLength={10} maxLength={128} placeholder={creating ? "At least 10 characters" : "Your password"} /></label>
             {formError ? <p className="auth-form-error" role="alert">{decodeError(formError)}</p> : null}
             <button type="submit" disabled={submitting}>{submitting ? "Please wait…" : creating ? "Create my TapLex" : "Log in"}<span>→</span></button>
